@@ -1,0 +1,3 @@
+desc: "The pipeline loads multiple sources to the analytics warehouse."
+impl: "Validation checks run before output is finalized."
+spec: "Alerts may be sent when issues happen."

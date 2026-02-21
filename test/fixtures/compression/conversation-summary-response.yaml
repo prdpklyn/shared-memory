@@ -1,0 +1,4 @@
+desc: "Conversation resolved incident caused by a cache stampede during the 14:05 UTC deploy."
+cfg: "Mitigation enabled request coalescing, set TTL jitter to 20%, and raised circuit-breaker threshold."
+impl: "Action items include load test replay, alert tuning, and postmortem by Friday with owners assigned."
+spec: "No customer data loss occurred and p95 latency returned below 250 ms after rollback."

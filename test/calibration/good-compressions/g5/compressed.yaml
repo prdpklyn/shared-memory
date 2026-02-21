@@ -1,0 +1,3 @@
+desc: "Team Delta includes 6 engineers and 1 product manager, operating on 2-week sprints."
+impl: "Definition of done includes unit tests, integration tests, and posting rollout notes in the release channel."
+spec: "All three delivery checks are mandatory before completion."

@@ -1,0 +1,4 @@
+desc: "Runbook for rotating API credentials in production without downtime."
+cfg: "Create new key, deploy dual-key validation, verify traffic, then revoke old key after 24 hours."
+impl: "Audit logs must include actor, timestamp, service, and change ticket reference for every rotation."
+spec: "Rollback path restores old key validation within 5 minutes if authentication errors exceed 1%."

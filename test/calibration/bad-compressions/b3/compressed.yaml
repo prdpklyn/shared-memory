@@ -1,0 +1,3 @@
+desc: "Admins should use secure authentication practices."
+cfg: "Passwords are rotated regularly."
+spec: "There are exceptions for service accounts."

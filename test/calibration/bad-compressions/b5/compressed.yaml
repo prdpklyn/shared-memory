@@ -1,0 +1,3 @@
+desc: "Billing exports run on a schedule and create files."
+impl: "Data is kept in both hot and cold storage tiers."
+spec: "Retention periods are defined for compliance."

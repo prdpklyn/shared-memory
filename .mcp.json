@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "central-memory": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/src/mcp/main.js"
+      ],
+      "env": {
+        "MEMORY_LLM_PROVIDER": "local"
+      }
+    }
+  }
+}

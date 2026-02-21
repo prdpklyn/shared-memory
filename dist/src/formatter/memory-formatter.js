@@ -1,0 +1,38 @@
+import YAML from 'yaml';
+import { abbreviateKey } from './key-dictionary.js';
+export const YAML_SERIALIZATION_CONFIG = Object.freeze({
+    indent: 2,
+    lineWidth: 120,
+    minContentWidth: 80
+});
+export const YAML_DEFAULT_CONFIG = Object.freeze({
+    indent: YAML_SERIALIZATION_CONFIG.indent,
+    lineWidth: YAML_SERIALIZATION_CONFIG.lineWidth
+});
+function isPlainRecord(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function abbreviateUnknown(value) {
+    if (Array.isArray(value)) {
+        // Values are preserved exactly; we recurse only to abbreviate keys inside nested objects.
+        return value.map((entry) => abbreviateUnknown(entry));
+    }
+    if (isPlainRecord(value)) {
+        return abbreviateKeys(value);
+    }
+    return value;
+}
+export function abbreviateKeys(obj) {
+    const result = {};
+    for (const [key, value] of Object.entries(obj)) {
+        result[abbreviateKey(key)] = abbreviateUnknown(value);
+    }
+    return result;
+}
+export function serializeYAML(data) {
+    return YAML.stringify(data, YAML_SERIALIZATION_CONFIG);
+}
+export function formatForStorage(data) {
+    return serializeYAML(abbreviateKeys(data));
+}
+//# sourceMappingURL=memory-formatter.js.map

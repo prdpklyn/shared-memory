@@ -1,0 +1,3 @@
+desc: "SLA targets are 1 hour for Sev-1 incidents and 4 hours for Sev-2 incidents."
+cfg: "On-call rotation handoff occurs every Monday at 09:00 local time."
+spec: "If no acknowledgment after 20 minutes, escalate by paging the infrastructure lead."

@@ -1,0 +1,3 @@
+desc: "API limit is 120 requests per minute per token with burst allowance of 30 requests per 10 seconds."
+cfg: "Clients are required to send X-Request-ID on every request."
+spec: "Retry policy is exponential backoff with a maximum of 5 attempts."

@@ -1,0 +1,3 @@
+desc: "In eu-central-1, checkout_v2 is currently rolled out to one-fifth of traffic."
+spec: "Automatic rollback occurs when errors stay above 2.5% for five minutes straight."
+impl: "The policy is tied directly to the feature flag deployment."

@@ -1,0 +1,9 @@
+{
+  "name": "llm-token-memory-optimization",
+  "version": "1.0.0",
+  "description": "Centralized memory and token management MCP plugin for multi-LLM workflows.",
+  "author": {
+    "name": "llm-token-memory-optimization"
+  },
+  "mcpServers": "./.mcp.json"
+}

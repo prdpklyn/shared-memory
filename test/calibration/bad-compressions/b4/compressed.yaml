@@ -1,0 +1,3 @@
+desc: "Build capacity and queue monitoring are configured."
+impl: "Scaling can be increased in emergencies."
+spec: "Alerts are triggered on queue pressure."

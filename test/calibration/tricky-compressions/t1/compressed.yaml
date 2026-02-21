@@ -1,0 +1,3 @@
+desc: "Supported platforms are iOS version 16 or newer and Android version 13 or newer."
+cfg: "Offline behavior stores as many as 500 records and keeps them for 72 hours."
+impl: "When the device reconnects, sync attempts are retried every 15 minutes."

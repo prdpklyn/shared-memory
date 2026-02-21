@@ -1,0 +1,4 @@
+desc: "User profile indicates role is Staff Engineer focused on platform reliability and observability."
+cfg: "Availability is weekdays 09:00-17:00 PST and preferred communication is concise Slack updates."
+impl: "Primary stack is TypeScript, Node.js, and PostgreSQL with ownership of deployment automation."
+spec: "Must preserve timezone constraints, ownership boundaries, and escalation contact details."
