@@ -6,7 +6,8 @@
         "${CLAUDE_PLUGIN_ROOT}/dist/src/mcp/main.js"
       ],
       "env": {
-        "MEMORY_LLM_PROVIDER": "local"
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_MODEL": "gpt-oss:20"
       }
     }
   }

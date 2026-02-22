@@ -56,6 +56,13 @@ Recommended shared path:
 
 This allows Codex, Claude Code, OpenCode, and any MCP client to operate on the same memory corpus and token policies.
 
+For Ollama-backed local inference, set:
+
+- `MEMORY_LLM_PROVIDER=ollama`
+- `OLLAMA_BASE_URL=http://127.0.0.1:11434`
+- `OLLAMA_MODEL=gpt-oss:20`
+- `OLLAMA_EMBEDDING_MODEL` (optional, defaults to `nomic-embed-text`)
+
 ## Tool Surface
 
 - `memory.ingest_profile`: merge profile fields.

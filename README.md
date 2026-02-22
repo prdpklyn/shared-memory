@@ -54,7 +54,11 @@ Use one SQLite path for all MCP clients:
 
 ```bash
 export MEMORY_DB_PATH=/Users/thepradeeps/.llm-central-memory/memory.sqlite
-export MEMORY_LLM_PROVIDER=local
+export MEMORY_LLM_PROVIDER=ollama
+export OLLAMA_BASE_URL=http://127.0.0.1:11434
+export OLLAMA_MODEL=gpt-oss:20
+# Optional embedding model override:
+# export OLLAMA_EMBEDDING_MODEL=nomic-embed-text
 ```
 
 All clients pointed at the same `MEMORY_DB_PATH` share memory and token decisions.
@@ -99,8 +103,11 @@ Point the client’s MCP server entry to:
 ## Environment variables
 
 - `MEMORY_DB_PATH`: SQLite DB path.
-- `MEMORY_LLM_PROVIDER`: `local` or `anthropic`.
+- `MEMORY_LLM_PROVIDER`: `local`, `ollama`, or `anthropic`.
 - `ANTHROPIC_API_KEY`: required for `anthropic`.
+- `OLLAMA_BASE_URL`: Ollama server URL (default `http://127.0.0.1:11434`).
+- `OLLAMA_MODEL`: Ollama generation model (for example `gpt-oss:20`).
+- `OLLAMA_EMBEDDING_MODEL`: Ollama embeddings model (default `nomic-embed-text`).
 - `MEMORY_CONFIG_OVERRIDES`: JSON config override.
 - `MEMORY_MCP_MAX_JSON_CHARS`: response payload cap.
 - `MEMORY_MCP_MAX_CHUNK_RESULTS`: max chunk results per tier.

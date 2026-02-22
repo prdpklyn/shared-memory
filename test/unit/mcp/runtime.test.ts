@@ -189,4 +189,18 @@ describe('MemoryRuntime', () => {
       }
     );
   });
+
+  it('selects ollama provider when MEMORY_LLM_PROVIDER=ollama', async () => {
+    await withEnv(
+      {
+        MEMORY_LLM_PROVIDER: 'ollama',
+        ANTHROPIC_API_KEY: undefined
+      },
+      () => {
+        const runtime = new MemoryRuntime({ dbPath: ':memory:' });
+        harnesses.push({ runtime });
+        expect(runtime.llmProvider).toBe('ollama');
+      }
+    );
+  });
 });

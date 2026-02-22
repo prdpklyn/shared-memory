@@ -20,6 +20,7 @@ import { runMigrations } from '../storage/migrator.js';
 import { VectorIndex } from '../storage/vector-index.js';
 import { RuntimeError } from './errors.js';
 import { LocalDeterministicLLMClient } from './local-llm-client.js';
+import { OllamaLLMClient } from './ollama-llm-client.js';
 
 export type MemoryRuntimeOptions = {
   dbPath?: string;
@@ -35,7 +36,7 @@ export type ProfileIngestArgs = {
 };
 
 export type RuntimeStats = {
-  llmProvider: 'anthropic' | 'local';
+  llmProvider: 'anthropic' | 'local' | 'ollama';
   totalChunks: number;
   byMemoryType: Record<string, number>;
   pendingCompression: number;
@@ -80,9 +81,16 @@ function resolveProfileInput(args: ProfileIngestArgs): ProfileInput {
 
 function chooseLlmProvider(config: Config, explicitClient?: LLMClient): {
   client: LLMClient;
-  provider: 'anthropic' | 'local';
+  provider: 'anthropic' | 'local' | 'ollama';
 } {
   if (explicitClient) {
+    if (explicitClient instanceof OllamaLLMClient) {
+      return {
+        client: explicitClient,
+        provider: 'ollama'
+      };
+    }
+
     return {
       client: explicitClient,
       provider: explicitClient instanceof AnthropicLLMClient ? 'anthropic' : 'local'
@@ -100,6 +108,17 @@ function chooseLlmProvider(config: Config, explicitClient?: LLMClient): {
     return {
       client: new AnthropicLLMClient({ apiKey }),
       provider: 'anthropic'
+    };
+  }
+
+  if (requestedProvider === 'ollama') {
+    return {
+      client: new OllamaLLMClient({
+        baseUrl: process.env.OLLAMA_BASE_URL,
+        model: process.env.OLLAMA_MODEL,
+        embeddingModel: process.env.OLLAMA_EMBEDDING_MODEL
+      }),
+      provider: 'ollama'
     };
   }
 
@@ -131,7 +150,7 @@ export class MemoryRuntime {
   private readonly conversationSummarizer: ConversationSummarizer;
   private readonly knowledgeBaseIngester: KnowledgeBaseIngester;
 
-  public readonly llmProvider: 'anthropic' | 'local';
+  public readonly llmProvider: 'anthropic' | 'local' | 'ollama';
   public readonly config: Config;
 
   private heavyOperationQueue: Promise<void> = Promise.resolve();

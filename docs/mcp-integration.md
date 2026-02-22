@@ -27,8 +27,11 @@ This repository now exposes a plugin-ready MCP server for centralized memory and
 ## Environment Variables
 
 - `MEMORY_DB_PATH` (optional): shared SQLite path for centralized memory across tools.
-- `MEMORY_LLM_PROVIDER` (optional): `local` or `anthropic`.
+- `MEMORY_LLM_PROVIDER` (optional): `local`, `ollama`, or `anthropic`.
 - `ANTHROPIC_API_KEY` (required for `anthropic`).
+- `OLLAMA_BASE_URL` (optional): Ollama host (default `http://127.0.0.1:11434`).
+- `OLLAMA_MODEL` (optional): generation model (for example `gpt-oss:20`).
+- `OLLAMA_EMBEDDING_MODEL` (optional): embeddings model (default `nomic-embed-text`).
 - `MEMORY_CONFIG_OVERRIDES` (optional): JSON object matching `/Users/thepradeeps/Documents/llm-token-memory-optimization/src/core/config.ts`.
 - `MEMORY_MCP_MAX_JSON_CHARS` (optional): output size guard.
 - `MEMORY_MCP_MAX_CHUNK_RESULTS` (optional): max chunk count returned per tier.
@@ -48,7 +51,7 @@ Then configure each client’s MCP server entry to use:
 
 - command: `node`
 - args: `["/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js"]`
-- env: `{"MEMORY_DB_PATH":"/Users/thepradeeps/.llm-central-memory/memory.sqlite","MEMORY_LLM_PROVIDER":"local"}`
+- env: `{"MEMORY_DB_PATH":"/Users/thepradeeps/.llm-central-memory/memory.sqlite","MEMORY_LLM_PROVIDER":"ollama","OLLAMA_MODEL":"gpt-oss:20"}`
 
 For full architecture, operations, and scaling notes see:
 
