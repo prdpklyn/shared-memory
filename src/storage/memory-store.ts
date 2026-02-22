@@ -323,6 +323,19 @@ export class MemoryStore {
     return rows.map((row) => mapChunkRow(row));
   }
 
+  public getRetryWaiting(): MemoryChunk[] {
+    const rows = this.db.prepare<[CompressionStatus], MemoryChunkRow>(
+      `
+      SELECT *
+      FROM memory_chunks
+      WHERE compression_status = ?
+      ORDER BY updated_at ASC
+      `
+    ).all('retry_wait');
+
+    return rows.map((row) => mapChunkRow(row));
+  }
+
   public getStaleCompressing(staleTimeoutMs: number): MemoryChunk[] {
     const cutoff = new Date(Date.now() - staleTimeoutMs).toISOString();
     const rows = this.db.prepare<[CompressionStatus, string], MemoryChunkRow>(

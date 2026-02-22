@@ -1,6 +1,12 @@
 import type { LLMClient } from '../compression/llm-client.js';
-import { CompressionError, parseAndValidateCompressionYaml, TimeoutError } from '../compression/llm-client.js';
+import {
+  CompressionError,
+  parseAndValidateCompressionYaml,
+  parseCompressionYaml,
+  TimeoutError
+} from '../compression/llm-client.js';
 import type { MemoryType } from '../core/types.js';
+import YAML from 'yaml';
 
 const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -19,6 +25,7 @@ export type OllamaLLMClientOptions = {
   baseUrl?: string;
   model?: string;
   embeddingModel?: string;
+  expectedEmbeddingDimensions?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 };
@@ -54,10 +61,75 @@ function validateEmbedding(value: unknown): number[] {
   return parsed;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toStringField(value: unknown): string {
+  if (typeof value === 'string') {
+    const normalized = value.trim();
+    if (normalized.length === 0) {
+      throw new CompressionError('Ollama compression field cannot be empty.');
+    }
+    return normalized;
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  if (Array.isArray(value) || isRecord(value)) {
+    const serialized = JSON.stringify(value);
+    if (!serialized || serialized.length === 0) {
+      throw new CompressionError('Ollama compression field could not be normalized.');
+    }
+    return serialized;
+  }
+
+  throw new CompressionError('Ollama compression field has unsupported value type.');
+}
+
+function normalizeCompressionYaml(raw: string): string {
+  const parsed = parseCompressionYaml(raw);
+  if (!isRecord(parsed)) {
+    throw new CompressionError('Ollama compression YAML must be a mapping object.');
+  }
+
+  const entries = Object.entries(parsed);
+  if (entries.length === 0) {
+    throw new CompressionError('Ollama compression YAML cannot be empty.');
+  }
+
+  const normalized: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    const normalizedKey = key.trim();
+    if (normalizedKey.length === 0) {
+      throw new CompressionError('Ollama compression YAML has an empty key.');
+    }
+    normalized[normalizedKey] = toStringField(value);
+  }
+
+  return YAML.stringify(normalized).trim();
+}
+
+function assertNoEmptyYamlKeys(raw: string): void {
+  const parsed = parseCompressionYaml(raw);
+  if (!isRecord(parsed)) {
+    return;
+  }
+
+  for (const key of Object.keys(parsed)) {
+    if (key.trim().length === 0) {
+      throw new CompressionError('Ollama compression YAML has an empty key.');
+    }
+  }
+}
+
 export class OllamaLLMClient implements LLMClient {
   private readonly baseUrl: string;
   private readonly model: string;
   private readonly embeddingModel: string;
+  private readonly expectedEmbeddingDimensions: number | null;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
 
@@ -65,8 +137,26 @@ export class OllamaLLMClient implements LLMClient {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     this.model = (options.model ?? DEFAULT_MODEL).trim();
     this.embeddingModel = (options.embeddingModel ?? DEFAULT_EMBED_MODEL).trim();
+    this.expectedEmbeddingDimensions = options.expectedEmbeddingDimensions ?? null;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  private normalizeEmbeddingDimensions(vector: number[]): number[] {
+    const expected = this.expectedEmbeddingDimensions;
+    if (!expected || expected <= 0 || vector.length === expected) {
+      return vector;
+    }
+
+    if (vector.length > expected) {
+      return vector.slice(0, expected);
+    }
+
+    const padded = [...vector];
+    while (padded.length < expected) {
+      padded.push(0);
+    }
+    return padded;
   }
 
   private async postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
@@ -117,8 +207,15 @@ export class OllamaLLMClient implements LLMClient {
       `memory_type: ${memoryType}\ncontent:\n${content}`
     );
     const output = await this.generate(prompt);
-    parseAndValidateCompressionYaml(output);
-    return output;
+    try {
+      parseAndValidateCompressionYaml(output);
+      assertNoEmptyYamlKeys(output);
+      return output;
+    } catch {
+      const normalized = normalizeCompressionYaml(output);
+      parseAndValidateCompressionYaml(normalized);
+      return normalized;
+    }
   }
 
   public async generateQuestions(content: string, count: number): Promise<string[]> {
@@ -159,6 +256,7 @@ export class OllamaLLMClient implements LLMClient {
       model: this.embeddingModel,
       prompt: text
     });
-    return validateEmbedding(payload.embedding);
+    const rawEmbedding = validateEmbedding(payload.embedding);
+    return this.normalizeEmbeddingDimensions(rawEmbedding);
   }
 }

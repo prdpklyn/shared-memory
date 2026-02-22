@@ -67,6 +67,9 @@ Make sure the embedding model is installed in Ollama:
 ollama pull nomic-embed-text
 ```
 
+The runtime normalizes Ollama embedding vectors to the configured index dimension
+(`vectorIndex.dimensions`, default `1536`) so mixed model dimensions do not break indexing.
+
 All clients pointed at the same `MEMORY_DB_PATH` share memory and token decisions.
 
 ## Claude Code plugin usage

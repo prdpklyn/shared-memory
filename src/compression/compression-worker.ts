@@ -147,6 +147,7 @@ export class CompressionWorker {
 
   public async recoverStale(): Promise<number> {
     const staleChunks = this.store.getStaleCompressing(this.config.staleTimeoutMs);
+    const retryWaitingChunks = this.store.getRetryWaiting();
     let recoveredCount = 0;
 
     for (const chunk of staleChunks) {
@@ -164,6 +165,16 @@ export class CompressionWorker {
         recoveredCount += 1;
       } catch {
         // Skip chunks that cannot transition cleanly; processOnce will not touch them.
+      }
+    }
+
+    for (const chunk of retryWaitingChunks) {
+      try {
+        const pendingState = transition(chunk, 'pending');
+        this.store.updateCompressionStatus(chunk.id, pendingState);
+        recoveredCount += 1;
+      } catch {
+        // Skip chunks that cannot transition cleanly.
       }
     }
 

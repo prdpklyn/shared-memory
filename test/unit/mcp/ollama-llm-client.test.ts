@@ -19,6 +19,22 @@ describe('OllamaLLMClient', () => {
     expect(compressed).toContain('sum:');
   });
 
+  it('normalizes non-string compression fields into valid string YAML fields', async () => {
+    const client = new OllamaLLMClient({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            response: 'content: [\"a\",\"b\"]\nmessageCount: 2\nmeta:\n  x: 1'
+          }),
+          { status: 200 }
+        )
+    });
+
+    const compressed = await client.compress('hello world', 'conversation');
+    expect(compressed).toContain('content:');
+    expect(compressed).toContain('messageCount:');
+  });
+
   it('parses generated questions from JSON array response', async () => {
     const client = new OllamaLLMClient({
       fetchImpl: async () =>
@@ -47,6 +63,26 @@ describe('OllamaLLMClient', () => {
 
     const embedding = await client.generateEmbedding('abc');
     expect(embedding).toEqual([0.1, 0.2, 0.3]);
+  });
+
+  it('pads embedding vector to expected dimensions when Ollama returns smaller vectors', async () => {
+    const client = new OllamaLLMClient({
+      expectedEmbeddingDimensions: 5,
+      fetchImpl: async () => new Response(JSON.stringify({ embedding: [0.1, 0.2, 0.3] }), { status: 200 })
+    });
+
+    const embedding = await client.generateEmbedding('abc');
+    expect(embedding).toEqual([0.1, 0.2, 0.3, 0, 0]);
+  });
+
+  it('truncates embedding vector to expected dimensions when Ollama returns larger vectors', async () => {
+    const client = new OllamaLLMClient({
+      expectedEmbeddingDimensions: 2,
+      fetchImpl: async () => new Response(JSON.stringify({ embedding: [0.1, 0.2, 0.3] }), { status: 200 })
+    });
+
+    const embedding = await client.generateEmbedding('abc');
+    expect(embedding).toEqual([0.1, 0.2]);
   });
 
   it('throws CompressionError on non-200 responses', async () => {
@@ -84,9 +120,73 @@ describe('OllamaLLMClient', () => {
     await expect(client.answerFromContext('q', 'ctx')).rejects.toBeInstanceOf(CompressionError);
   });
 
+  it('throws when normalized compression fields are unsupported types', async () => {
+    const client = new OllamaLLMClient({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            response: 'content: null'
+          }),
+          { status: 200 }
+        )
+    });
+
+    await expect(client.compress('c', 'knowledge')).rejects.toBeInstanceOf(CompressionError);
+  });
+
+  it('throws when compression YAML is not a mapping object', async () => {
+    const client = new OllamaLLMClient({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            response: '- one\n- two'
+          }),
+          { status: 200 }
+        )
+    });
+
+    await expect(client.compress('c', 'knowledge')).rejects.toBeInstanceOf(CompressionError);
+  });
+
+  it('throws when compression YAML mapping is empty', async () => {
+    const client = new OllamaLLMClient({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            response: '{}'
+          }),
+          { status: 200 }
+        )
+    });
+
+    await expect(client.compress('c', 'knowledge')).rejects.toBeInstanceOf(CompressionError);
+  });
+
+  it('throws when compression YAML contains empty keys', async () => {
+    const client = new OllamaLLMClient({
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            response: '\"\": value'
+          }),
+          { status: 200 }
+        )
+    });
+
+    await expect(client.compress('c', 'knowledge')).rejects.toBeInstanceOf(CompressionError);
+  });
+
   it('throws when question generation response is not valid JSON array', async () => {
     const client = new OllamaLLMClient({
       fetchImpl: async () => new Response(JSON.stringify({ response: '{"bad":true}' }), { status: 200 })
+    });
+
+    await expect(client.generateQuestions('content', 2)).rejects.toBeInstanceOf(CompressionError);
+  });
+
+  it('throws when question generation response is not JSON', async () => {
+    const client = new OllamaLLMClient({
+      fetchImpl: async () => new Response(JSON.stringify({ response: 'not-json' }), { status: 200 })
     });
 
     await expect(client.generateQuestions('content', 2)).rejects.toBeInstanceOf(CompressionError);

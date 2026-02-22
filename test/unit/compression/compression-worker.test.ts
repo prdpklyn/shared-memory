@@ -406,6 +406,35 @@ describe('CompressionWorker', () => {
     expect(updated?.compressionStatus).toBe('pending');
   });
 
+  it('recovers retry_wait chunks back to pending on startup recovery', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    const chunk = harness.store.insertRaw(createChunkInput({ topic: 'retry-wait-recovery' }));
+    harness.store.updateCompressionStatus(chunk.id, 'compressing');
+    harness.store.incrementRetries(chunk.id);
+    const refreshed = harness.store.getById(chunk.id);
+    if (!refreshed) {
+      throw new Error('Expected chunk to exist');
+    }
+    harness.store.updateCompressionStatus(refreshed.id, 'retry_wait', 'transient failure');
+
+    const llmClient = createLLMClient();
+    const worker = new CompressionWorker({
+      store: harness.store,
+      llmClient,
+      validator: new FidelityValidator(llmClient),
+      vectorIndex: harness.vectorIndex,
+      config: BASE_CONFIG
+    });
+
+    const recovered = await worker.recoverStale();
+    const updated = harness.store.getById(chunk.id);
+
+    expect(recovered).toBe(1);
+    expect(updated?.compressionStatus).toBe('pending');
+  });
+
   it('processes Tier 1 chunks before Tier 2 chunks based on store priority order', async () => {
     const harness = createHarness();
     harnesses.push(harness);

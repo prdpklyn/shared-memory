@@ -116,7 +116,8 @@ function chooseLlmProvider(config: Config, explicitClient?: LLMClient): {
       client: new OllamaLLMClient({
         baseUrl: process.env.OLLAMA_BASE_URL,
         model: process.env.OLLAMA_MODEL,
-        embeddingModel: process.env.OLLAMA_EMBEDDING_MODEL
+        embeddingModel: process.env.OLLAMA_EMBEDDING_MODEL,
+        expectedEmbeddingDimensions: config.vectorIndex.dimensions
       }),
       provider: 'ollama'
     };
