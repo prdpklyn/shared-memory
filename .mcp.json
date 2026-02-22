@@ -7,7 +7,7 @@
       ],
       "env": {
         "MEMORY_LLM_PROVIDER": "ollama",
-        "OLLAMA_MODEL": "gpt-oss:20"
+        "OLLAMA_MODEL": "gpt-oss:20b"
       }
     }
   }

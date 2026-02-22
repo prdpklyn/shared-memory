@@ -56,7 +56,7 @@ Use one SQLite path for all MCP clients:
 export MEMORY_DB_PATH=/Users/thepradeeps/.llm-central-memory/memory.sqlite
 export MEMORY_LLM_PROVIDER=ollama
 export OLLAMA_BASE_URL=http://127.0.0.1:11434
-export OLLAMA_MODEL=gpt-oss:20
+export OLLAMA_MODEL=gpt-oss:20b
 # Optional embedding model override:
 # export OLLAMA_EMBEDDING_MODEL=nomic-embed-text
 ```
@@ -89,6 +89,155 @@ Point the client’s MCP server entry to:
 - args: `[/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js]`
 - env: `MEMORY_DB_PATH`, `MEMORY_LLM_PROVIDER`
 
+## Codex Desktop (UI) setup
+
+Use these exact values in the MCP server form:
+
+- Command to launch: `node`
+- Arguments: `dist/src/mcp/main.js`
+- Working directory: `/Users/thepradeeps/Documents/llm-token-memory-optimization`
+- Environment variables:
+  - `MEMORY_DB_PATH=/Users/thepradeeps/.llm-central-memory/memory.sqlite`
+  - `MEMORY_LLM_PROVIDER=ollama`
+  - `OLLAMA_BASE_URL=http://127.0.0.1:11434`
+  - `OLLAMA_MODEL=gpt-oss:20b`
+
+Important:
+- Do not use only `main.js` as the argument.
+- Do not use `/dist/src/mcp/main.js` (leading slash) unless it is a valid absolute path.
+- If you set working directory to `/Users/thepradeeps/Documents/llm-token-memory-optimization`, then `dist/src/mcp/main.js` is the correct relative argument.
+
+## Generic MCP config template (other apps)
+
+For any stdio MCP client, use this shape:
+
+```json
+{
+  "mcpServers": {
+    "central-memory": {
+      "command": "node",
+      "args": [
+        "/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js"
+      ],
+      "env": {
+        "MEMORY_DB_PATH": "/Users/thepradeeps/.llm-central-memory/memory.sqlite",
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "OLLAMA_MODEL": "gpt-oss:20b"
+      }
+    }
+  }
+}
+```
+
+## App-specific setup snippets
+
+### Claude Code (CLI)
+
+```bash
+claude mcp add --transport stdio --scope project \
+  --env MEMORY_DB_PATH=/Users/thepradeeps/.llm-central-memory/memory.sqlite \
+  --env MEMORY_LLM_PROVIDER=ollama \
+  --env OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+  --env OLLAMA_MODEL=gpt-oss:20b \
+  central-memory -- node /Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js
+```
+
+### Cursor (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "central-memory": {
+      "command": "node",
+      "args": [
+        "/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js"
+      ],
+      "env": {
+        "MEMORY_DB_PATH": "/Users/thepradeeps/.llm-central-memory/memory.sqlite",
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "OLLAMA_MODEL": "gpt-oss:20b"
+      }
+    }
+  }
+}
+```
+
+### OpenCode (`~/.config/opencode/opencode.json`)
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "central-memory": {
+      "type": "local",
+      "command": [
+        "node",
+        "/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js"
+      ],
+      "enabled": true,
+      "environment": {
+        "MEMORY_DB_PATH": "/Users/thepradeeps/.llm-central-memory/memory.sqlite",
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "OLLAMA_MODEL": "gpt-oss:20b"
+      }
+    }
+  }
+}
+```
+
+### Windsurf (`~/.codeium/windsurf/mcp_config.json` or `~/.codeium/mcp_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "central-memory": {
+      "command": "node",
+      "args": [
+        "/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js"
+      ],
+      "env": {
+        "MEMORY_DB_PATH": "/Users/thepradeeps/.llm-central-memory/memory.sqlite",
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "OLLAMA_MODEL": "gpt-oss:20b"
+      }
+    }
+  }
+}
+```
+
+### VS Code MCP (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "central-memory": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js"
+      ],
+      "env": {
+        "MEMORY_DB_PATH": "/Users/thepradeeps/.llm-central-memory/memory.sqlite",
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "OLLAMA_MODEL": "gpt-oss:20b"
+      }
+    }
+  }
+}
+```
+
+After changing MCP config in any app:
+
+1. Restart the app (or reload window/session).
+2. Re-check MCP status/health.
+3. Verify `central-memory` exposes tools:
+   `memory.ingest_profile`, `memory.ingest_project`, `memory.ingest_conversation`, `memory.ingest_knowledge`, `memory.run_compression_once`, `memory.rebalance`, `memory.retrieve`, `memory.stats`.
+
 ## Exposed MCP tools
 
 - `memory.ingest_profile`
@@ -106,7 +255,7 @@ Point the client’s MCP server entry to:
 - `MEMORY_LLM_PROVIDER`: `local`, `ollama`, or `anthropic`.
 - `ANTHROPIC_API_KEY`: required for `anthropic`.
 - `OLLAMA_BASE_URL`: Ollama server URL (default `http://127.0.0.1:11434`).
-- `OLLAMA_MODEL`: Ollama generation model (for example `gpt-oss:20`).
+- `OLLAMA_MODEL`: Ollama generation model (for example `gpt-oss:20b`).
 - `OLLAMA_EMBEDDING_MODEL`: Ollama embeddings model (default `nomic-embed-text`).
 - `MEMORY_CONFIG_OVERRIDES`: JSON config override.
 - `MEMORY_MCP_MAX_JSON_CHARS`: response payload cap.

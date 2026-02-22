@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -100,5 +100,20 @@ describe('runMigrations', () => {
         join(tmpdir(), 'nope-b')
       ])
     ).toThrow(/Migration directory not found/);
+  });
+
+  it('resolves source migrations relative to module directory when cwd is unrelated', () => {
+    const root = mkdtempSync(join(tmpdir(), 'migrator-dist-root-'));
+    tempDirs.push(root);
+
+    const moduleDirectory = join(root, 'dist', 'src', 'storage');
+    const sourceMigrationDirectory = join(root, 'src', 'storage', 'migrations');
+    mkdirSync(moduleDirectory, { recursive: true });
+    mkdirSync(sourceMigrationDirectory, { recursive: true });
+
+    const candidates = __internal.defaultMigrationSearchPaths(moduleDirectory, join(tmpdir(), 'unrelated-cwd'));
+    const resolved = __internal.resolveMigrationDirectory(candidates);
+
+    expect(resolved).toBe(sourceMigrationDirectory);
   });
 });

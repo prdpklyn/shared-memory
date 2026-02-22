@@ -5,11 +5,20 @@ import { fileURLToPath } from 'node:url';
 
 const MIGRATION_TABLE = '_migrations';
 
-function resolveMigrationDirectory(candidates?: string[]): string {
-  const searchPaths = candidates ?? [
-    join(dirname(fileURLToPath(import.meta.url)), 'migrations'),
-    join(process.cwd(), 'src', 'storage', 'migrations')
+function defaultMigrationSearchPaths(moduleDirectory?: string, cwd?: string): string[] {
+  const resolvedModuleDirectory = moduleDirectory ?? dirname(fileURLToPath(import.meta.url));
+  const resolvedCwd = cwd ?? process.cwd();
+
+  return [
+    join(resolvedModuleDirectory, 'migrations'),
+    // Works when running from dist/src/storage or src/storage without depending on current working directory.
+    join(resolvedModuleDirectory, '..', '..', '..', 'src', 'storage', 'migrations'),
+    join(resolvedCwd, 'src', 'storage', 'migrations')
   ];
+}
+
+function resolveMigrationDirectory(candidates?: string[]): string {
+  const searchPaths = candidates ?? defaultMigrationSearchPaths();
 
   for (const path of searchPaths) {
     if (existsSync(path)) {
@@ -121,6 +130,7 @@ export function runMigrations(db: Database.Database): void {
 }
 
 export const __internal = Object.freeze({
+  defaultMigrationSearchPaths,
   splitSqlStatements,
   isVssUnsupportedError,
   resolveMigrationDirectory
