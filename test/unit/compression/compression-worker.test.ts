@@ -225,7 +225,7 @@ describe('CompressionWorker', () => {
     await expect(worker.processOnce()).resolves.toEqual({ processed: 0, failed: 0 });
   });
 
-  it('moves chunk to retry_wait and increments retries on non-rate-limit failure', async () => {
+  it('requeues chunk to pending and increments retries on non-rate-limit failure', async () => {
     const harness = createHarness();
     harnesses.push(harness);
 
@@ -249,8 +249,37 @@ describe('CompressionWorker', () => {
     const updated = harness.store.getById(chunk.id);
 
     expect(result).toEqual({ processed: 0, failed: 1 });
-    expect(updated?.compressionStatus).toBe('retry_wait');
+    expect(updated?.compressionStatus).toBe('pending');
     expect(updated?.compressionRetries).toBe(1);
+  });
+
+  it('keeps chunk out of complete state when embedding generation fails', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    const chunk = harness.store.insertRaw(createChunkInput({ topic: 'embedding-failure' }));
+
+    const llmClient = createLLMClient({
+      generateEmbedding: async () => {
+        throw new Error('embedding model unavailable');
+      }
+    });
+
+    const worker = new CompressionWorker({
+      store: harness.store,
+      llmClient,
+      validator: new FidelityValidator(llmClient),
+      vectorIndex: harness.vectorIndex,
+      config: BASE_CONFIG
+    });
+
+    const result = await worker.processOnce();
+    const updated = harness.store.getById(chunk.id);
+
+    expect(result).toEqual({ processed: 0, failed: 1 });
+    expect(updated?.compressionStatus).toBe('pending');
+    expect(updated?.compressedContent).toBeNull();
+    expect(harness.vectorIndex.count()).toBe(0);
   });
 
   it('handles non-rate-limit failures when chunk disappears before retry state update', async () => {
@@ -315,7 +344,7 @@ describe('CompressionWorker', () => {
     const updated = harness.store.getById(chunk.id);
 
     expect(result).toEqual({ processed: 0, failed: 1 });
-    expect(updated?.compressionStatus).toBe('retry_wait');
+    expect(updated?.compressionStatus).toBe('pending');
   });
 
   it('moves chunk to failed when max retries threshold is reached', async () => {

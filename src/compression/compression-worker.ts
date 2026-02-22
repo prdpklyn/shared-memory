@@ -211,10 +211,9 @@ export class CompressionWorker {
     const compressed = await this.llmClient.compress(chunk.content, chunk.memoryType);
     parseAndValidateCompressionYaml(compressed);
 
-    this.store.updateCompressed(chunk.id, compressed, compressed.length);
-
     const embedding = await this.llmClient.generateEmbedding(compressed);
     this.vectorIndex.upsert(chunk.id, embedding);
+    this.store.updateCompressed(chunk.id, compressed, compressed.length);
 
     // Keep validator dependency explicit for worker wiring, even when fidelity checks are deferred.
     void this.validator;
@@ -234,6 +233,16 @@ export class CompressionWorker {
         : transition(refreshed, 'retry_wait');
 
     this.store.updateCompressionStatus(chunk.id, targetState, toErrorMessage(error));
+
+    if (targetState === 'retry_wait') {
+      const retryWaitChunk = this.store.getById(chunk.id);
+      if (!retryWaitChunk) {
+        return;
+      }
+
+      const pendingState = transition(retryWaitChunk, 'pending');
+      this.store.updateCompressionStatus(chunk.id, pendingState);
+    }
   }
 
   private async resetChunkToPendingAfterRateLimit(

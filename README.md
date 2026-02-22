@@ -61,6 +61,12 @@ export OLLAMA_MODEL=gpt-oss:20b
 # export OLLAMA_EMBEDDING_MODEL=nomic-embed-text
 ```
 
+Make sure the embedding model is installed in Ollama:
+
+```bash
+ollama pull nomic-embed-text
+```
+
 All clients pointed at the same `MEMORY_DB_PATH` share memory and token decisions.
 
 ## Claude Code plugin usage
@@ -135,7 +141,7 @@ For any stdio MCP client, use this shape:
 ### Claude Code (CLI)
 
 ```bash
-claude mcp add --transport stdio --scope project \
+claude mcp add --transport stdio --scope user \
   --env MEMORY_DB_PATH=/Users/thepradeeps/.llm-central-memory/memory.sqlite \
   --env MEMORY_LLM_PROVIDER=ollama \
   --env OLLAMA_BASE_URL=http://127.0.0.1:11434 \
