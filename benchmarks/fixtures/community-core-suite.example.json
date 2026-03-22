@@ -1,0 +1,181 @@
+{
+  "schemaVersion": "1.0",
+  "suiteId": "community-core-v1",
+  "version": "0.1.0",
+  "label": "Community Core Benchmark Suite",
+  "description": "Illustrative benchmark fixture metadata for community review. This file documents the expected suite shape and does not represent measured results.",
+  "status": "example",
+  "modes": [
+    "baseline",
+    "pipeline"
+  ],
+  "categories": [
+    {
+      "id": "bug_fix",
+      "taskType": "bug_fix",
+      "primaryMetric": "turnsToResolution",
+      "target": {
+        "operator": "lte",
+        "value": 5,
+        "unit": "turns"
+      }
+    },
+    {
+      "id": "cross_file_debug",
+      "taskType": "bug_fix",
+      "primaryMetric": "fileHitPrecision",
+      "target": {
+        "operator": "gte",
+        "value": 0.8,
+        "unit": "ratio"
+      }
+    },
+    {
+      "id": "architecture_question",
+      "taskType": "architecture",
+      "primaryMetric": "answerSpecificity",
+      "target": {
+        "operator": "gte",
+        "value": 4,
+        "unit": "score_5"
+      }
+    },
+    {
+      "id": "follow_up",
+      "taskType": "follow_up",
+      "primaryMetric": "tokensSentRatioVsBaseline",
+      "target": {
+        "operator": "lte",
+        "value": 0.5,
+        "unit": "ratio"
+      }
+    },
+    {
+      "id": "cold_start",
+      "taskType": "exploration",
+      "primaryMetric": "timeToFirstUsefulAnswerMs",
+      "target": {
+        "operator": "lte",
+        "value": 30000,
+        "unit": "ms"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "bug-fix-01",
+      "category": "bug_fix",
+      "taskType": "bug_fix",
+      "scope": {
+        "level": "project",
+        "projectId": "llm-token-memory-optimization"
+      },
+      "title": "Scoped retrieval regression",
+      "prompt": "Investigate a scoped retrieval regression affecting context assembly, identify the likely patch target, and explain why.",
+      "expectedEvidence": {
+        "files": [
+          "src/mcp/runtime.ts",
+          "src/pipeline/context-assembler.ts"
+        ],
+        "concepts": [
+          "scope visibility",
+          "trace logging",
+          "token budget"
+        ]
+      }
+    },
+    {
+      "id": "cross-file-debug-01",
+      "category": "cross_file_debug",
+      "taskType": "bug_fix",
+      "scope": {
+        "level": "project",
+        "projectId": "llm-token-memory-optimization"
+      },
+      "title": "Cross-file graph and pack explainability check",
+      "prompt": "Trace why a candidate was dropped and identify the files that control graph ranking, scoring, and pack decisions.",
+      "expectedEvidence": {
+        "files": [
+          "src/pipeline/packer.ts",
+          "src/pipeline/scorer.ts",
+          "src/pipeline/sources/graph-source.ts"
+        ],
+        "concepts": [
+          "drop reasons",
+          "graph rank",
+          "diversity penalty"
+        ]
+      }
+    },
+    {
+      "id": "architecture-01",
+      "category": "architecture_question",
+      "taskType": "architecture",
+      "scope": {
+        "level": "project",
+        "projectId": "llm-token-memory-optimization"
+      },
+      "title": "Unified context pipeline walkthrough",
+      "prompt": "Explain how a project-scoped pack request moves through the shipped architecture and where feedback is persisted.",
+      "expectedEvidence": {
+        "files": [
+          "src/mcp/runtime.ts",
+          "src/pipeline/context-assembler.ts",
+          "src/pipeline/trace-logger.ts"
+        ],
+        "concepts": [
+          "source to scorer to packer flow",
+          "trace persistence",
+          "scope-aware hydration"
+        ]
+      }
+    },
+    {
+      "id": "follow-up-01",
+      "category": "follow_up",
+      "taskType": "follow_up",
+      "scope": {
+        "level": "session",
+        "projectId": "llm-token-memory-optimization",
+        "sessionId": "community-benchmark-session"
+      },
+      "title": "Session follow-up efficiency",
+      "prompt": "Continue an earlier debugging thread and recover the current decision state with minimal repeated context.",
+      "expectedEvidence": {
+        "files": [
+          "src/pipeline/session-log.ts",
+          "src/pipeline/sources/session-source.ts",
+          "src/mcp/runtime.ts"
+        ],
+        "concepts": [
+          "session actions",
+          "follow-up task type",
+          "pack reuse"
+        ]
+      }
+    },
+    {
+      "id": "cold-start-01",
+      "category": "cold_start",
+      "taskType": "exploration",
+      "scope": {
+        "level": "project",
+        "projectId": "llm-token-memory-optimization"
+      },
+      "title": "Cold-start repo orientation",
+      "prompt": "From a fresh runtime, answer where graph, convention, and weight-learning state live and how a contributor should inspect them.",
+      "expectedEvidence": {
+        "files": [
+          "src/graph/graph-store.ts",
+          "src/pipeline/conventions/convention-ingester.ts",
+          "src/pipeline/weight-learner.ts"
+        ],
+        "concepts": [
+          "cold-start hydration",
+          "inspection surfaces",
+          "state persistence"
+        ]
+      }
+    }
+  ]
+}

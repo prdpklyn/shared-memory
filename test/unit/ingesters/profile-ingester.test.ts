@@ -141,4 +141,39 @@ describe('ProfileIngester', () => {
     expect(parsed.description).toBeUndefined();
     expect(chunk.compressionStatus).toBe('pending');
   });
+
+  it('isolates profile merges by exact scope', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    await harness.ingester.ingest({
+      fields: {
+        role: 'Global Engineer'
+      }
+    });
+
+    const projectScoped = await harness.ingester.ingest({
+      fields: {
+        role: 'Repo Engineer'
+      },
+      scope: {
+        level: 'project',
+        projectId: 'repo-a'
+      }
+    });
+
+    const globalProfiles = harness.store.getByMemoryType('profile', {
+      scope: { level: 'global' },
+      visibility: 'exact'
+    });
+    const projectProfiles = harness.store.getByMemoryType('profile', {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'exact'
+    });
+
+    expect(globalProfiles).toHaveLength(1);
+    expect(projectProfiles).toHaveLength(1);
+    expect(parseYamlMap(globalProfiles[0]?.content ?? '')).toMatchObject({ role: 'Global Engineer' });
+    expect(parseYamlMap(projectScoped.content)).toMatchObject({ role: 'Repo Engineer' });
+  });
 });

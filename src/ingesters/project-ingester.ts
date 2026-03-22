@@ -4,7 +4,8 @@ import {
 import type {
   MemoryChunk,
   MemoryFormatterFns,
-  MemoryIngester
+  MemoryIngester,
+  MemoryScope
 } from '../core/types.js';
 import { MemoryStore } from '../storage/memory-store.js';
 import { IngesterValidationError } from './errors.js';
@@ -13,11 +14,16 @@ import {
   assertNonEmptyString,
   deepMergeRecords,
   isPlainRecord,
-  mergeChunkContentRecords
+  mergeChunkContentRecords,
+  normalizeIngesterScope
 } from './utils.js';
 import { buildPendingChunkInput, replaceChunks } from './write-helpers.js';
 
-export type ProjectInput = { projectName: string; update: Record<string, unknown> };
+export type ProjectInput = {
+  projectName: string;
+  update: Record<string, unknown>;
+  scope?: MemoryScope;
+};
 
 type FormatterDependency = Pick<MemoryFormatterFns, 'formatForStorage'>;
 
@@ -51,8 +57,12 @@ export class ProjectIngester implements MemoryIngester<ProjectInput, MemoryChunk
   public async ingest(input: ProjectInput): Promise<MemoryChunk> {
     const topic = assertNonEmptyString(input.projectName, 'projectName');
     const update = normalizeUpdate(input.update);
+    const scope = normalizeIngesterScope(input.scope);
 
-    const existingForTopic = this.store.getByMemoryTypeAndTopic(this.memoryType, topic);
+    const existingForTopic = this.store.getByMemoryTypeAndTopic(this.memoryType, topic, {
+      scope,
+      visibility: 'exact'
+    });
 
     const priorState = mergeChunkContentRecords(existingForTopic);
     const merged = deepMergeRecords(priorState, update);
@@ -63,6 +73,7 @@ export class ProjectIngester implements MemoryIngester<ProjectInput, MemoryChunk
     const inserted = this.store.insertRaw(buildPendingChunkInput({
       memoryType: this.memoryType,
       tier: 2,
+      scope,
       topic,
       cluster: 'PROJECTS',
       content,

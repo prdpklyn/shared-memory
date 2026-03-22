@@ -47,7 +47,31 @@ describe('runMigrations', () => {
     const applied = db.prepare<[], NameRow>(
       `SELECT name FROM _migrations ORDER BY name ASC`
     ).all();
-    expect(applied.map((row) => row.name)).toEqual(['001-initial-schema.sql']);
+    expect(applied.map((row) => row.name)).toEqual([
+      '001-initial-schema.sql',
+      '002-add-scope.sql',
+      '003-session-actions.sql',
+      '004-add-graph-schema.sql',
+      '005-trace-feedback.sql',
+      '006-archive-memory-chunks.sql'
+    ]);
+
+    const columns = db.prepare<[], { name: string }>(
+      `PRAGMA table_info(memory_chunks)`
+    ).all();
+    expect(columns.map((column) => column.name)).toContain('scope_level');
+    expect(columns.map((column) => column.name)).toContain('project_id');
+    expect(columns.map((column) => column.name)).toContain('session_id');
+
+    const sessionTables = db.prepare<[string], NameRow>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`
+    );
+    expect(sessionTables.get('session_actions')?.name).toBe('session_actions');
+    expect(sessionTables.get('graph_nodes')?.name).toBe('graph_nodes');
+    expect(sessionTables.get('graph_edges')?.name).toBe('graph_edges');
+    expect(sessionTables.get('retrieval_traces')?.name).toBe('retrieval_traces');
+    expect(sessionTables.get('trace_feedback')?.name).toBe('trace_feedback');
+    expect(sessionTables.get('archived_chunks')?.name).toBe('archived_chunks');
   });
 
   it('is idempotent when run multiple times', () => {
@@ -61,7 +85,7 @@ describe('runMigrations', () => {
       `SELECT COUNT(*) as count FROM _migrations`
     ).get();
 
-    expect(row?.count).toBe(1);
+    expect(row?.count).toBe(6);
   });
 
   it('splits SQL statements by semicolon and filters empties', () => {

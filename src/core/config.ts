@@ -1,4 +1,4 @@
-import type { CompressionWorkerConfig, TokenCounterConfig } from './types.js';
+import type { CompressionWorkerConfig, RetrievalScorerWeights, TokenCounterConfig } from './types.js';
 import { YAML_DEFAULT_CONFIG } from '../formatter/memory-formatter.js';
 
 type TierBudgetsConfig = {
@@ -21,6 +21,10 @@ type EmbeddingCacheConfig = {
   ttlMs: number;
 };
 
+type RetrievalConfig = {
+  scorerWeights: RetrievalScorerWeights;
+};
+
 type YamlConfig = {
   indent: number;
   lineWidth: number;
@@ -33,6 +37,7 @@ type AppConfig = {
   rebalancer: RebalancerConfig;
   vectorIndex: VectorIndexConfig;
   embeddingCache: EmbeddingCacheConfig;
+  retrieval: RetrievalConfig;
   yaml: YamlConfig;
 };
 
@@ -82,7 +87,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     maxConcurrency: 3,
     rateLimitPauseMs: 60000,
     maxRetries: 3,
-    staleTimeoutMs: 300000
+    staleTimeoutMs: 300000,
+    fidelityThreshold: 0.7
   },
   rebalancer: {
     decayLambda: 0.1,
@@ -95,6 +101,12 @@ export const DEFAULT_CONFIG: AppConfig = {
   embeddingCache: {
     maxSize: 200,
     ttlMs: 3600000
+  },
+  retrieval: {
+    scorerWeights: {
+      semanticSimilarity: 0.7,
+      accessDecay: 0.3
+    }
   },
   yaml: {
     indent: YAML_DEFAULT_CONFIG.indent,

@@ -13,6 +13,7 @@ type Harness = {
   store: MemoryStore;
   vectorIndex: RebalancerVectorIndex;
   rebuildSpy: ReturnType<typeof vi.fn>;
+  removeSpy: ReturnType<typeof vi.fn>;
 };
 
 function createHarness(): Harness {
@@ -20,7 +21,9 @@ function createHarness(): Harness {
   runMigrations(db);
 
   const rebuildSpy = vi.fn();
+  const removeSpy = vi.fn();
   const vectorIndex: RebalancerVectorIndex = {
+    remove: removeSpy,
     rebuild: rebuildSpy
   };
 
@@ -28,7 +31,8 @@ function createHarness(): Harness {
     db,
     store: new MemoryStore(db),
     vectorIndex,
-    rebuildSpy
+    rebuildSpy,
+    removeSpy
   };
 }
 
@@ -36,6 +40,7 @@ function createChunkInput(overrides: Partial<MemoryChunkInput> = {}): MemoryChun
   return {
     memoryType: 'knowledge',
     tier: 2,
+    scope: { level: 'global' },
     topic: 'default-topic',
     cluster: 'REFERENCE',
     content: 'xxxxxxxxxx',
@@ -139,9 +144,11 @@ describe('TierRebalancer', () => {
       promotions: 5,
       demotions: 0,
       unchanged: 5,
+      archived: 0,
       newTier1TokenEstimate: 50
     });
     expect(harness.rebuildSpy).toHaveBeenCalledTimes(1);
+    expect(harness.removeSpy).not.toHaveBeenCalled();
   });
 
   it('handles promotion and demotion in the same run', async () => {
@@ -174,6 +181,7 @@ describe('TierRebalancer', () => {
     expect(harness.store.getById(lowTierOne.id)?.tier).toBe(2);
     expect(result.promotions).toBe(1);
     expect(result.demotions).toBe(1);
+    expect(result.archived).toBe(0);
   });
 
   it('enforces Tier 1 token budget and keeps overflow chunks in Tier 2', async () => {
@@ -194,6 +202,7 @@ describe('TierRebalancer', () => {
     expect(harness.store.getById(medium.id)?.tier).toBe(1);
     expect(harness.store.getById(overflow.id)?.tier).toBe(2);
     expect(result.newTier1TokenEstimate).toBe(12);
+    expect(result.archived).toBe(0);
   });
 
   it('rolls back all writes when phase 2 fails mid-transaction', async () => {
@@ -282,6 +291,7 @@ describe('TierRebalancer', () => {
     expect(harness.store.getById(promoted.id)?.compressionStatus).toBe('pending');
     expect(harness.store.getById(demoted.id)?.tier).toBe(2);
     expect(harness.rebuildSpy).toHaveBeenCalledTimes(1);
+    expect(harness.removeSpy).not.toHaveBeenCalled();
   });
 
   it('dryRun returns a result without mutating database state', async () => {
@@ -322,6 +332,7 @@ describe('TierRebalancer', () => {
 
     expect(result.promotions).toBe(1);
     expect(result.demotions).toBe(1);
+    expect(result.archived).toBe(0);
     expect(afterPromoted).toEqual(beforePromoted);
     expect(afterDemoted).toEqual(beforeDemoted);
     expect(afterTierZero).toEqual(beforeTierZero);
@@ -339,9 +350,53 @@ describe('TierRebalancer', () => {
       promotions: 0,
       demotions: 0,
       unchanged: 0,
+      archived: 0,
       newTier1TokenEstimate: 0
     });
     expect(harness.rebuildSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('archives stale zero-access chunks with very low decay and removes them from the vector index', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    const archiveCandidate = harness.store.insertRaw(
+      createChunkInput({
+        topic: 'archive-me',
+        tier: 2,
+        accessCount: 0,
+        decayScore: 1,
+        lastAccessedAt: null
+      })
+    );
+    harness.db.prepare<[string, string, string]>(
+      `
+      UPDATE memory_chunks
+      SET created_at = ?,
+          updated_at = ?
+      WHERE id = ?
+      `
+    ).run('2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z', archiveCandidate.id);
+
+    const activeChunk = harness.store.insertRaw(
+      createChunkInput({
+        topic: 'keep-me',
+        tier: 2,
+        accessCount: 20,
+        lastAccessedAt: '2026-01-31T00:00:00.000Z'
+      })
+    );
+    seedAccessPattern(harness, activeChunk.id, 20, '2026-01-31T00:00:00.000Z');
+
+    const rebalancer = createRebalancer(harness, 50, '2026-03-22T00:00:00.000Z');
+    const result = await rebalancer.rebalance();
+
+    expect(result.archived).toBe(1);
+    expect(harness.store.getById(archiveCandidate.id)).toBeNull();
+    expect(harness.store.countArchived()).toBe(1);
+    expect(harness.store.listArchived(10)[0]?.id).toBe(archiveCandidate.id);
+    expect(harness.removeSpy).toHaveBeenCalledWith(archiveCandidate.id);
+    expect(harness.store.getById(activeChunk.id)?.tier).toBe(1);
   });
 
   it('validates constructor arguments for decay and budget inputs', () => {

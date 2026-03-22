@@ -1,0 +1,272 @@
+{
+  "schemaVersion": "1.0",
+  "reportId": "community-core-v1-sample",
+  "status": "sample",
+  "suite": {
+    "suiteId": "community-core-v1",
+    "suiteVersion": "0.1.0",
+    "label": "Community Core Benchmark Suite"
+  },
+  "generatedAt": "2026-03-22T00:00:00.000Z",
+  "runner": {
+    "name": "sample-report",
+    "version": "0.1.0",
+    "kind": "documentation"
+  },
+  "environment": {
+    "repository": "llm-token-memory-optimization",
+    "commitSha": "sample",
+    "provider": "hybrid",
+    "nodeVersion": "v20.x",
+    "notes": [
+      "Illustrative sample only.",
+      "This file does not claim measured benchmark results."
+    ]
+  },
+  "modes": {
+    "baseline": {
+      "description": "Retrieval-oriented path without unified multi-source packing.",
+      "usesPackContext": false
+    },
+    "pipeline": {
+      "description": "Unified context pipeline using memory.pack_context and trace inspection.",
+      "usesPackContext": true
+    }
+  },
+  "cases": [
+    {
+      "caseId": "bug-fix-01",
+      "taskType": "bug_fix",
+      "category": "bug_fix",
+      "results": {
+        "baseline": {
+          "status": "completed",
+          "metrics": {
+            "turnsToResolution": 7,
+            "tokensSent": 118000,
+            "retrievalLatencyMs": 540,
+            "wallClockMs": 180000
+          },
+          "notes": [
+            "Required repeated repo re-reading."
+          ],
+          "traceIds": []
+        },
+        "pipeline": {
+          "status": "completed",
+          "metrics": {
+            "turnsToResolution": 4,
+            "tokensSent": 62000,
+            "retrievalLatencyMs": 310,
+            "wallClockMs": 112000
+          },
+          "notes": [
+            "Pack reused session and graph evidence."
+          ],
+          "traceIds": [
+            "sample-trace-bug-fix-01"
+          ]
+        }
+      },
+      "assessment": {
+        "winner": "pipeline",
+        "targetMet": true,
+        "summary": "Pipeline met the <=5 turns target."
+      }
+    },
+    {
+      "caseId": "cross-file-debug-01",
+      "taskType": "bug_fix",
+      "category": "cross_file_debug",
+      "results": {
+        "baseline": {
+          "status": "completed",
+          "metrics": {
+            "fileHitPrecision": 0.5,
+            "fileHitRecall": 0.33,
+            "tokensSent": 96000
+          },
+          "notes": [
+            "Surfaced many extra files."
+          ],
+          "traceIds": []
+        },
+        "pipeline": {
+          "status": "completed",
+          "metrics": {
+            "fileHitPrecision": 0.88,
+            "fileHitRecall": 0.67,
+            "tokensSent": 54000
+          },
+          "notes": [
+            "Graph and drop-reason context narrowed the file set."
+          ],
+          "traceIds": [
+            "sample-trace-cross-file-debug-01"
+          ]
+        }
+      },
+      "assessment": {
+        "winner": "pipeline",
+        "targetMet": true,
+        "summary": "Pipeline exceeded the >0.80 file-hit precision target."
+      }
+    },
+    {
+      "caseId": "architecture-01",
+      "taskType": "architecture",
+      "category": "architecture_question",
+      "results": {
+        "baseline": {
+          "status": "completed",
+          "metrics": {
+            "answerSpecificity": 3.2,
+            "tokensSent": 87000
+          },
+          "notes": [
+            "Answer stayed high-level and omitted persistence details."
+          ],
+          "traceIds": []
+        },
+        "pipeline": {
+          "status": "completed",
+          "metrics": {
+            "answerSpecificity": 4.6,
+            "tokensSent": 51000
+          },
+          "notes": [
+            "Answer named exact files and persistence path."
+          ],
+          "traceIds": [
+            "sample-trace-architecture-01"
+          ]
+        }
+      },
+      "assessment": {
+        "winner": "pipeline",
+        "targetMet": true,
+        "summary": "Pipeline exceeded the >4/5 answer specificity target."
+      }
+    },
+    {
+      "caseId": "follow-up-01",
+      "taskType": "follow_up",
+      "category": "follow_up",
+      "results": {
+        "baseline": {
+          "status": "completed",
+          "metrics": {
+            "tokensSent": 73000
+          },
+          "notes": [
+            "Follow-up required resending earlier session state."
+          ],
+          "traceIds": []
+        },
+        "pipeline": {
+          "status": "completed",
+          "metrics": {
+            "tokensSent": 32000,
+            "tokensSentRatioVsBaseline": 0.44
+          },
+          "notes": [
+            "Session log and prior pack reduced repeated context."
+          ],
+          "traceIds": [
+            "sample-trace-follow-up-01"
+          ]
+        }
+      },
+      "assessment": {
+        "winner": "pipeline",
+        "targetMet": true,
+        "summary": "Pipeline stayed below 50% of baseline token send volume."
+      }
+    },
+    {
+      "caseId": "cold-start-01",
+      "taskType": "exploration",
+      "category": "cold_start",
+      "results": {
+        "baseline": {
+          "status": "completed",
+          "metrics": {
+            "timeToFirstUsefulAnswerMs": 41800,
+            "retrievalLatencyMs": 1200
+          },
+          "notes": [
+            "Cold orientation required broader repo scanning."
+          ],
+          "traceIds": []
+        },
+        "pipeline": {
+          "status": "completed",
+          "metrics": {
+            "timeToFirstUsefulAnswerMs": 24100,
+            "retrievalLatencyMs": 820
+          },
+          "notes": [
+            "Hydration and convention state improved first useful answer time."
+          ],
+          "traceIds": [
+            "sample-trace-cold-start-01"
+          ]
+        }
+      },
+      "assessment": {
+        "winner": "pipeline",
+        "targetMet": true,
+        "summary": "Pipeline stayed below the 30s cold-start target."
+      }
+    }
+  ],
+  "aggregates": {
+    "overall": {
+      "casesCompleted": 5,
+      "pipelineWins": 5,
+      "baselineWins": 0,
+      "ties": 0,
+      "inconclusive": 0
+    },
+    "metrics": {
+      "turnsToResolution": {
+        "baseline": 7,
+        "pipeline": 4,
+        "direction": "lower_is_better"
+      },
+      "fileHitPrecision": {
+        "baseline": 0.5,
+        "pipeline": 0.88,
+        "direction": "higher_is_better"
+      },
+      "answerSpecificity": {
+        "baseline": 3.2,
+        "pipeline": 4.6,
+        "direction": "higher_is_better"
+      },
+      "tokensSentRatioVsBaseline": {
+        "baseline": 1,
+        "pipeline": 0.44,
+        "direction": "lower_is_better"
+      },
+      "timeToFirstUsefulAnswerMs": {
+        "baseline": 41800,
+        "pipeline": 24100,
+        "direction": "lower_is_better"
+      }
+    }
+  },
+  "manualReview": {
+    "rubricVersion": "1.0",
+    "reviewedCases": [
+      {
+        "caseId": "architecture-01",
+        "reviewer": "sample-reviewer",
+        "scores": {
+          "answerSpecificity": 4.6
+        },
+        "notes": "Pipeline answer named runtime, assembler, and trace persistence components."
+      }
+    ]
+  }
+}

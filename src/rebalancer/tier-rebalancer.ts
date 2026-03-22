@@ -1,9 +1,12 @@
-import type { MemoryChunk, Tier, TierZeroIndex, TokenCounter } from '../core/types.js';
+import type { ArchiveReason, MemoryChunk, Tier, TierZeroIndex, TokenCounter } from '../core/types.js';
 import type { MemoryStore } from '../storage/memory-store.js';
 
 import { calculateDecayScore } from './decay-function.js';
 
 const DEFAULT_TIER_ZERO_INDEX_ID = 'tier-zero-index';
+const ARCHIVE_DECAY_THRESHOLD = 0.01;
+const ARCHIVE_STALE_MS = 30 * 24 * 60 * 60 * 1000;
+const ARCHIVE_REASON: ArchiveReason = 'stale_zero_access';
 
 type RebalanceAssignment = {
   chunk: MemoryChunk;
@@ -12,8 +15,15 @@ type RebalanceAssignment = {
   targetTier: Tier;
 };
 
+type ArchivedAssignment = {
+  chunk: MemoryChunk;
+  decayScore: number;
+  archiveReason: ArchiveReason;
+};
+
 type RebalancePlan = {
-  assignments: RebalanceAssignment[];
+  activeAssignments: RebalanceAssignment[];
+  archivedAssignments: ArchivedAssignment[];
   tierChanges: Array<{ id: string; tier: Tier }>;
   promotedChunkIds: string[];
   previousTierZeroIndex: TierZeroIndex | null;
@@ -24,10 +34,12 @@ export interface RebalanceResult {
   promotions: number;
   demotions: number;
   unchanged: number;
+  archived: number;
   newTier1TokenEstimate: number;
 }
 
 export type RebalancerVectorIndex = {
+  remove(id: string): void;
   rebuild(): void;
 };
 
@@ -113,13 +125,16 @@ export class TierRebalancer {
     const now = this.nowProvider();
     const plan = this.buildPlan(now);
 
-    if (plan.assignments.length === 0) {
+    if (plan.activeAssignments.length === 0 && plan.archivedAssignments.length === 0) {
       this.vectorIndex.rebuild();
       return plan.result;
     }
 
     const timestamp = now.toISOString();
     this.applyRebalanceTransaction(plan, timestamp);
+    for (const archived of plan.archivedAssignments) {
+      this.vectorIndex.remove(archived.chunk.id);
+    }
     this.vectorIndex.rebuild();
 
     return plan.result;
@@ -128,17 +143,34 @@ export class TierRebalancer {
   private buildPlan(now: Date): RebalancePlan {
     const allChunks = this.store.getAllForRebalancing();
     const previousTierZeroIndex = this.store.getTierZeroIndex();
-    const scored: RebalanceAssignment[] = allChunks.map((chunk) => ({
+    const scored = allChunks.map((chunk) => ({
       chunk,
-      decayScore: calculateDecayScore(chunk.accessCount, chunk.lastAccessedAt, now, this.decayLambda),
-      tokenEstimate: this.tokenCounter.estimateTokens(getChunkText(chunk)),
-      targetTier: 2
+      decayScore: this.calculateDecayScoreForRebalance(chunk, now),
+      tokenEstimate: this.tokenCounter.estimateTokens(getChunkText(chunk))
     }));
+    const archivedAssignments: ArchivedAssignment[] = [];
+    const activeAssignments: RebalanceAssignment[] = [];
 
-    scored.sort(compareAssignments);
+    for (const assignment of scored) {
+      if (this.shouldArchive(assignment.chunk, assignment.decayScore, now)) {
+        archivedAssignments.push({
+          chunk: assignment.chunk,
+          decayScore: assignment.decayScore,
+          archiveReason: ARCHIVE_REASON
+        });
+        continue;
+      }
+
+      activeAssignments.push({
+        ...assignment,
+        targetTier: 2
+      });
+    }
+
+    activeAssignments.sort(compareAssignments);
 
     let tierOneTokenTotal = 0;
-    for (const assignment of scored) {
+    for (const assignment of activeAssignments) {
       const nextTierOneTotal = tierOneTokenTotal + assignment.tokenEstimate;
       if (nextTierOneTotal <= this.tier1MaxTokens) {
         assignment.targetTier = 1;
@@ -152,7 +184,7 @@ export class TierRebalancer {
     let demotions = 0;
     let unchanged = 0;
 
-    for (const assignment of scored) {
+    for (const assignment of activeAssignments) {
       if (assignment.chunk.tier === assignment.targetTier) {
         unchanged += 1;
       } else {
@@ -171,7 +203,8 @@ export class TierRebalancer {
     }
 
     return {
-      assignments: scored,
+      activeAssignments,
+      archivedAssignments,
       tierChanges,
       promotedChunkIds,
       previousTierZeroIndex,
@@ -179,6 +212,7 @@ export class TierRebalancer {
         promotions,
         demotions,
         unchanged,
+        archived: archivedAssignments.length,
         newTier1TokenEstimate: tierOneTokenTotal
       }
     };
@@ -186,8 +220,9 @@ export class TierRebalancer {
 
   private applyRebalanceTransaction(plan: RebalancePlan, timestamp: string): void {
     this.store.runInTransaction(() => {
-      this.updateDecayScores(plan.assignments, timestamp);
+      this.updateDecayScores(plan.activeAssignments, timestamp);
       this.store.batchUpdateTiers(plan.tierChanges);
+      this.store.archiveChunks(plan.archivedAssignments, timestamp);
       this.store.upsertTierZeroIndex(this.buildTierZeroIndex(plan, timestamp));
       this.store.markChunksPendingCompression(plan.promotedChunkIds, timestamp);
     });
@@ -204,7 +239,7 @@ export class TierRebalancer {
   }
 
   private buildTierZeroIndex(plan: RebalancePlan, timestamp: string): TierZeroIndex {
-    const tierOneChunks = plan.assignments
+    const tierOneChunks = plan.activeAssignments
       .filter((assignment) => assignment.targetTier === 1)
       .map((assignment) => cloneChunkWithRebalanceUpdates(assignment.chunk, 1, assignment.decayScore));
 
@@ -246,6 +281,36 @@ export class TierRebalancer {
     }
 
     return nextEmbeddings;
+  }
+
+  private shouldArchive(chunk: MemoryChunk, decayScore: number, now: Date): boolean {
+    if (chunk.accessCount !== 0 || decayScore > ARCHIVE_DECAY_THRESHOLD) {
+      return false;
+    }
+
+    const lastRelevantTimestamp = chunk.lastAccessedAt ?? chunk.createdAt;
+    const lastRelevantTime = Date.parse(lastRelevantTimestamp);
+    if (!Number.isFinite(lastRelevantTime)) {
+      return false;
+    }
+
+    return now.getTime() - lastRelevantTime >= ARCHIVE_STALE_MS;
+  }
+
+  private calculateDecayScoreForRebalance(chunk: MemoryChunk, now: Date): number {
+    if (chunk.accessCount === 0) {
+      const lastRelevantTimestamp = chunk.lastAccessedAt ?? chunk.createdAt;
+      const lastRelevantTime = Date.parse(lastRelevantTimestamp);
+      if (!Number.isFinite(lastRelevantTime)) {
+        return 1;
+      }
+
+      return now.getTime() - lastRelevantTime >= ARCHIVE_STALE_MS
+        ? ARCHIVE_DECAY_THRESHOLD
+        : 1;
+    }
+
+    return calculateDecayScore(chunk.accessCount, chunk.lastAccessedAt, now, this.decayLambda);
   }
 
 }

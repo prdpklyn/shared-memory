@@ -151,4 +151,37 @@ describe('ProjectIngester', () => {
       })
     ).rejects.toBeInstanceOf(IngesterValidationError);
   });
+
+  it('keeps same project topic isolated across scopes', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    await harness.ingester.ingest({
+      projectName: 'Atlas',
+      update: { status: 'global' }
+    });
+
+    const scopedChunk = await harness.ingester.ingest({
+      projectName: 'Atlas',
+      update: { status: 'project-only' },
+      scope: {
+        level: 'project',
+        projectId: 'repo-a'
+      }
+    });
+
+    const globalAtlas = harness.store.getByMemoryTypeAndTopic('project', 'Atlas', {
+      scope: { level: 'global' },
+      visibility: 'exact'
+    });
+    const projectAtlas = harness.store.getByMemoryTypeAndTopic('project', 'Atlas', {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'exact'
+    });
+
+    expect(globalAtlas).toHaveLength(1);
+    expect(projectAtlas).toHaveLength(1);
+    expect(parseYamlMap(globalAtlas[0]?.content ?? '')).toMatchObject({ status: 'global' });
+    expect(parseYamlMap(scopedChunk.content)).toMatchObject({ status: 'project-only' });
+  });
 });

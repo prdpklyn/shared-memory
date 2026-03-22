@@ -10,6 +10,9 @@ export type CompressionStatus = (typeof COMPRESSION_STATUSES)[number];
 export const EMBEDDING_STATUSES = ['pending', 'complete', 'failed'] as const;
 export type EmbeddingStatus = (typeof EMBEDDING_STATUSES)[number];
 
+export const ARCHIVE_REASONS = ['stale_zero_access'] as const;
+export type ArchiveReason = (typeof ARCHIVE_REASONS)[number];
+
 export const SEMANTIC_CLUSTERS = [
   'ARCHITECTURE',
   'WORKFLOWS',
@@ -23,10 +26,110 @@ export const SEMANTIC_CLUSTERS = [
 ] as const;
 export type SemanticCluster = (typeof SEMANTIC_CLUSTERS)[number];
 
+export const SCOPE_LEVELS = ['global', 'project', 'session'] as const;
+export type ScopeLevel = (typeof SCOPE_LEVELS)[number];
+
+export interface MemoryScope {
+  level: ScopeLevel;
+  projectId?: string;
+  sessionId?: string;
+}
+
+export const MEMORY_SCOPE_VISIBILITIES = ['exact', 'visible'] as const;
+export type MemoryScopeVisibility = (typeof MEMORY_SCOPE_VISIBILITIES)[number];
+
+export interface MemoryScopeQuery {
+  scope?: MemoryScope;
+  visibility?: MemoryScopeVisibility;
+}
+
+function normalizeScopeId(value: string | undefined, field: 'projectId' | 'sessionId'): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const normalized = value.trim();
+  if (normalized.length === 0) {
+    throw new Error(`${field} must be a non-empty string when provided.`);
+  }
+
+  return normalized;
+}
+
+export function normalizeMemoryScope(scope?: MemoryScope | null): MemoryScope {
+  if (scope === undefined || scope === null) {
+    return { level: 'global' };
+  }
+
+  const normalized: MemoryScope = {
+    level: scope.level,
+    projectId: normalizeScopeId(scope.projectId, 'projectId'),
+    sessionId: normalizeScopeId(scope.sessionId, 'sessionId')
+  };
+
+  if (normalized.level === 'project' && normalized.projectId === undefined) {
+    throw new Error('Project scope requires projectId.');
+  }
+
+  if (normalized.level === 'session' && normalized.sessionId === undefined) {
+    throw new Error('Session scope requires sessionId.');
+  }
+
+  return normalized;
+}
+
+function scopesEqual(left: MemoryScope, right: MemoryScope): boolean {
+  return left.level === right.level
+    && left.projectId === right.projectId
+    && left.sessionId === right.sessionId;
+}
+
+export function matchesMemoryScope(chunkScope: MemoryScope, query?: MemoryScopeQuery): boolean {
+  if (query?.scope === undefined) {
+    return true;
+  }
+
+  const normalizedChunkScope = normalizeMemoryScope(chunkScope);
+  const normalizedScope = normalizeMemoryScope(query.scope);
+  const visibility = query.visibility ?? 'exact';
+
+  if (visibility === 'exact') {
+    if (normalizedScope.level === 'session' && normalizedScope.projectId === undefined) {
+      return normalizedChunkScope.level === 'session'
+        && normalizedChunkScope.sessionId === normalizedScope.sessionId;
+    }
+
+    return scopesEqual(normalizedChunkScope, normalizedScope);
+  }
+
+  switch (normalizedScope.level) {
+    case 'global':
+      return normalizedChunkScope.level === 'global';
+    case 'project':
+      return normalizedChunkScope.level === 'global'
+        || (
+          normalizedChunkScope.level === 'project'
+          && normalizedChunkScope.projectId === normalizedScope.projectId
+        );
+    case 'session':
+      return normalizedChunkScope.level === 'global'
+        || (
+          normalizedScope.projectId !== undefined
+          && normalizedChunkScope.level === 'project'
+          && normalizedChunkScope.projectId === normalizedScope.projectId
+        )
+        || (
+          normalizedChunkScope.level === 'session'
+          && normalizedChunkScope.sessionId === normalizedScope.sessionId
+        );
+  }
+}
+
 export interface MemoryChunk {
   id: string;
   memoryType: MemoryType;
   tier: Tier;
+  scope: MemoryScope;
   topic: string;
   cluster: SemanticCluster;
   content: string;
@@ -46,6 +149,11 @@ export interface MemoryChunk {
   createdAt: string;
   updatedAt: string;
   lastAccessedAt: string | null;
+}
+
+export interface ArchivedMemoryChunk extends MemoryChunk {
+  archivedAt: string;
+  archiveReason: ArchiveReason;
 }
 
 export interface TierZeroIndex {
@@ -112,6 +220,12 @@ export interface CompressionWorkerConfig {
   rateLimitPauseMs: number;
   maxRetries: number;
   staleTimeoutMs: number;
+  fidelityThreshold: number;
+}
+
+export interface RetrievalScorerWeights {
+  semanticSimilarity: number;
+  accessDecay: number;
 }
 
 export interface RetrievalResult {

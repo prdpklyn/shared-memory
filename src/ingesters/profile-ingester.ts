@@ -4,18 +4,22 @@ import {
 import type {
   MemoryChunk,
   MemoryFormatterFns,
-  MemoryIngester
+  MemoryIngester,
+  MemoryScope
 } from '../core/types.js';
 import { MemoryStore } from '../storage/memory-store.js';
 import { IngesterValidationError } from './errors.js';
 import {
   assertNonEmptyString,
   deepMergeRecords,
-  mergeChunkContentRecords
+  mergeChunkContentRecords,
+  normalizeIngesterScope
 } from './utils.js';
 import { buildPendingChunkInput, replaceChunks } from './write-helpers.js';
 
-export type ProfileInput = { field: string; value: string } | { fields: Record<string, string> };
+export type ProfileInput =
+  | { field: string; value: string; scope?: MemoryScope }
+  | { fields: Record<string, string>; scope?: MemoryScope };
 
 type FormatterDependency = Pick<MemoryFormatterFns, 'formatForStorage'>;
 
@@ -67,7 +71,11 @@ export class ProfileIngester implements MemoryIngester<ProfileInput, MemoryChunk
 
   public async ingest(input: ProfileInput): Promise<MemoryChunk> {
     const nextFields = normalizeInputFields(input);
-    const existing = this.store.getByMemoryType(this.memoryType);
+    const scope = normalizeIngesterScope(input.scope);
+    const existing = this.store.getByMemoryType(this.memoryType, {
+      scope,
+      visibility: 'exact'
+    });
     const existingFields = mergeChunkContentRecords(existing);
     const merged = deepMergeRecords(existingFields, nextFields);
     const content = this.formatter.formatForStorage(merged);
@@ -79,6 +87,7 @@ export class ProfileIngester implements MemoryIngester<ProfileInput, MemoryChunk
     const inserted = this.store.insertRaw(buildPendingChunkInput({
       memoryType: this.memoryType,
       tier: 1,
+      scope,
       topic,
       cluster: 'PERSONAL',
       content,

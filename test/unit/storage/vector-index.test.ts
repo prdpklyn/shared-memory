@@ -36,6 +36,21 @@ describe('VectorIndex', () => {
     expect(index.search([1, 0, 0], 0)).toEqual([]);
   });
 
+  it('returns a defensive copy of a stored embedding', () => {
+    const db = new Database(':memory:');
+    databases.push(db);
+
+    const index = new VectorIndex(db, { dimensions: 3, rebuildAfterBatchSize: 5 });
+    index.upsert('a', [1, 0, 0]);
+
+    const embedding = index.getEmbedding('a');
+    expect(embedding).toEqual([1, 0, 0]);
+
+    embedding?.splice(0, embedding.length, 0, 1, 0);
+    expect(index.getEmbedding('a')).toEqual([1, 0, 0]);
+    expect(index.getEmbedding('missing')).toBeNull();
+  });
+
   it('throws on embedding dimension mismatch', () => {
     const db = new Database(':memory:');
     databases.push(db);

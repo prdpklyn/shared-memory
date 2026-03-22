@@ -1,4 +1,4 @@
-import type { MemoryType, SemanticCluster, Tier } from '../core/types.js';
+import type { MemoryScope, MemoryType, SemanticCluster, Tier } from '../core/types.js';
 import { MemoryStore } from '../storage/memory-store.js';
 
 type InsertRawInput = Parameters<MemoryStore['insertRaw']>[0];
@@ -6,6 +6,7 @@ type InsertRawInput = Parameters<MemoryStore['insertRaw']>[0];
 export type PendingChunkInput = {
   memoryType: MemoryType;
   tier: Tier;
+  scope?: MemoryScope;
   topic: string;
   cluster: SemanticCluster;
   content: string;
@@ -24,6 +25,7 @@ export function buildPendingChunkInput(input: PendingChunkInput): InsertRawInput
   return {
     memoryType: input.memoryType,
     tier: input.tier,
+    scope: input.scope ?? { level: 'global' },
     topic: input.topic,
     cluster: input.cluster,
     content: input.content,

@@ -4,12 +4,14 @@
   "description": "",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-dashboard-assets.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:unit": "vitest run --coverage",
     "test:contract": "vitest run test/contract --coverage=false",
     "test:acceptance": "vitest run test/acceptance test/calibration --coverage=false",
+    "benchmark": "npm run build && node dist/src/benchmark/main.js",
+    "dashboard": "npm run build && node dist/src/dashboard/server.js",
     "mcp": "node dist/src/mcp/main.js",
     "mcp:dev": "npm run build && node dist/src/mcp/main.js"
   },

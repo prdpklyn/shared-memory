@@ -89,6 +89,11 @@ export class VectorIndex {
     return this.searchFallback(queryEmbedding, topK);
   }
 
+  public getEmbedding(id: string): number[] | null {
+    const embedding = this.embeddings.get(id);
+    return embedding ? [...embedding] : null;
+  }
+
   public remove(id: string): void {
     const rowId = this.rowIdById.get(id);
     if (rowId !== undefined) {

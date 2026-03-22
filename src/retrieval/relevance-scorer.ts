@@ -1,5 +1,4 @@
-import type { TokenCounter } from '../core/types.js';
-import type { MemoryChunk } from '../core/types.js';
+import type { MemoryChunk, RetrievalScorerWeights, TokenCounter } from '../core/types.js';
 
 import { cosineSimilarity } from './tier-zero-filter.js';
 
@@ -22,15 +21,40 @@ function compareByScore(left: ScoredChunk, right: ScoredChunk): number {
   return left.chunk.id.localeCompare(right.chunk.id);
 }
 
+function normalizeWeights(weights?: RetrievalScorerWeights): RetrievalScorerWeights {
+  const semanticSimilarity = weights?.semanticSimilarity ?? 0.7;
+  const accessDecay = weights?.accessDecay ?? 0.3;
+
+  const normalizedSemantic = Number.isFinite(semanticSimilarity) && semanticSimilarity >= 0
+    ? semanticSimilarity
+    : 0;
+  const normalizedAccess = Number.isFinite(accessDecay) && accessDecay >= 0 ? accessDecay : 0;
+  const total = normalizedSemantic + normalizedAccess;
+
+  if (total <= 0) {
+    return {
+      semanticSimilarity: 0.7,
+      accessDecay: 0.3
+    };
+  }
+
+  return {
+    semanticSimilarity: normalizedSemantic / total,
+    accessDecay: normalizedAccess / total
+  };
+}
+
 export function scoreChunks(
   chunks: MemoryChunk[],
   queryEmbedding: number[],
-  chunkEmbeddings: Map<string, number[]>
+  chunkEmbeddings: Map<string, number[]>,
+  weights?: RetrievalScorerWeights
 ): ScoredChunk[] {
   if (chunks.length === 0) {
     return [];
   }
 
+  const scorerWeights = normalizeWeights(weights);
   const maxDecayScore = Math.max(0, ...chunks.map((chunk) => chunk.decayScore));
 
   const scored = chunks.map((chunk) => {
@@ -38,7 +62,8 @@ export function scoreChunks(
     const embeddingSimilarity =
       chunkEmbedding === undefined ? 0 : cosineSimilarity(queryEmbedding, chunkEmbedding);
     const accessWeight = maxDecayScore === 0 ? 0 : chunk.decayScore / maxDecayScore;
-    const score = 0.7 * embeddingSimilarity + 0.3 * accessWeight;
+    const score = scorerWeights.semanticSimilarity * embeddingSimilarity
+      + scorerWeights.accessDecay * accessWeight;
 
     return {
       chunk,

@@ -2,6 +2,12 @@ import type Database from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
+  type ArchiveReason,
+  matchesMemoryScope,
+  normalizeMemoryScope,
+  type ArchivedMemoryChunk,
+  type MemoryScope,
+  type MemoryScopeQuery,
   VALID_TRANSITIONS,
   type CompressionStatus,
   type EmbeddingStatus,
@@ -15,6 +21,9 @@ type MemoryChunkRow = {
   id: string;
   memory_type: MemoryType;
   tier: number;
+  scope_level: MemoryScope['level'];
+  project_id: string | null;
+  session_id: string | null;
   topic: string;
   cluster: MemoryChunk['cluster'];
   content: string;
@@ -54,6 +63,11 @@ type CountRow = {
   count: number;
 };
 
+type ArchivedMemoryChunkRow = MemoryChunkRow & {
+  archived_at: string;
+  archive_reason: ArchiveReason;
+};
+
 function parseJson<T>(value: string, fallback: T): T {
   try {
     return JSON.parse(value) as T;
@@ -71,6 +85,11 @@ function mapChunkRow(row: MemoryChunkRow): MemoryChunk {
     id: row.id,
     memoryType: row.memory_type,
     tier: toTier(row.tier),
+    scope: normalizeMemoryScope({
+      level: row.scope_level,
+      projectId: row.project_id ?? undefined,
+      sessionId: row.session_id ?? undefined
+    }),
     topic: row.topic,
     cluster: row.cluster,
     content: row.content,
@@ -93,6 +112,14 @@ function mapChunkRow(row: MemoryChunkRow): MemoryChunk {
   };
 }
 
+function mapArchivedChunkRow(row: ArchivedMemoryChunkRow): ArchivedMemoryChunk {
+  return {
+    ...mapChunkRow(row),
+    archivedAt: row.archived_at,
+    archiveReason: row.archive_reason
+  };
+}
+
 function mapTierZeroRow(row: TierZeroIndexRow): TierZeroIndex {
   return {
     id: row.id,
@@ -110,6 +137,99 @@ function assertActiveTransaction(db: Database.Database, operation: string): void
   }
 }
 
+function buildScopeFilterClause(query?: MemoryScopeQuery): {
+  sql: string;
+  params: Array<string>;
+  requiresInMemoryFilter: boolean;
+} {
+  if (query?.scope === undefined) {
+    return {
+      sql: '',
+      params: [],
+      requiresInMemoryFilter: false
+    };
+  }
+
+  const normalizedScope = normalizeMemoryScope(query.scope);
+  const visibility = query.visibility ?? 'exact';
+
+  if (visibility === 'exact') {
+    switch (normalizedScope.level) {
+      case 'global':
+        return {
+          sql: ` AND scope_level = 'global'`,
+          params: [],
+          requiresInMemoryFilter: false
+        };
+      case 'project':
+        return {
+          sql: ` AND scope_level = 'project' AND project_id = ?`,
+          params: [normalizedScope.projectId ?? ''],
+          requiresInMemoryFilter: false
+        };
+      case 'session':
+        if (normalizedScope.projectId === undefined) {
+          return {
+            sql: ` AND scope_level = 'session' AND session_id = ?`,
+            params: [normalizedScope.sessionId ?? ''],
+            requiresInMemoryFilter: true
+          };
+        }
+
+        return {
+          sql: ` AND scope_level = 'session' AND session_id = ? AND project_id = ?`,
+          params: [normalizedScope.sessionId ?? '', normalizedScope.projectId],
+          requiresInMemoryFilter: false
+        };
+    }
+  }
+
+  switch (normalizedScope.level) {
+    case 'global':
+      return {
+        sql: ` AND scope_level = 'global'`,
+        params: [],
+        requiresInMemoryFilter: false
+      };
+    case 'project':
+      return {
+        sql: ` AND (
+          scope_level = 'global'
+          OR (scope_level = 'project' AND project_id = ?)
+        )`,
+        params: [normalizedScope.projectId ?? ''],
+        requiresInMemoryFilter: false
+      };
+    case 'session':
+      if (normalizedScope.projectId === undefined) {
+        return {
+          sql: ` AND (
+            scope_level = 'global'
+            OR (scope_level = 'session' AND session_id = ?)
+          )`,
+          params: [normalizedScope.sessionId ?? ''],
+          requiresInMemoryFilter: false
+        };
+      }
+
+      return {
+        sql: ` AND (
+          scope_level = 'global'
+          OR (scope_level = 'project' AND project_id = ?)
+          OR (scope_level = 'session' AND session_id = ?)
+        )`,
+        params: [normalizedScope.projectId, normalizedScope.sessionId ?? ''],
+        requiresInMemoryFilter: false
+      };
+  }
+}
+
+function applyScopeFilter(rows: MemoryChunkRow[], query?: MemoryScopeQuery): MemoryChunk[] {
+  return rows
+    .map((row) => mapChunkRow(row))
+    .filter((chunk) => matchesMemoryScope(chunk.scope, query));
+}
+
 export class MemoryStore {
   private readonly db: Database.Database;
 
@@ -121,13 +241,15 @@ export class MemoryStore {
     chunk: Omit<
       MemoryChunk,
       'id' | 'createdAt' | 'updatedAt' | 'compressedAt' | 'compressedContent' | 'compressedCharCount'
-    >
+    > & { scope?: MemoryScope }
   ): MemoryChunk {
     const now = new Date().toISOString();
+    const scope = normalizeMemoryScope(chunk.scope);
     const insertedChunk: MemoryChunk = {
       id: uuidv4(),
       memoryType: chunk.memoryType,
       tier: chunk.tier,
+      scope,
       topic: chunk.topic,
       cluster: chunk.cluster,
       content: chunk.content,
@@ -155,6 +277,9 @@ export class MemoryStore {
         id,
         memory_type,
         tier,
+        scope_level,
+        project_id,
+        session_id,
         topic,
         cluster,
         content,
@@ -174,12 +299,15 @@ export class MemoryStore {
         created_at,
         updated_at,
         last_accessed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `
     ).run(
       insertedChunk.id,
       insertedChunk.memoryType,
       insertedChunk.tier,
+      insertedChunk.scope.level,
+      insertedChunk.scope.projectId ?? null,
+      insertedChunk.scope.sessionId ?? null,
       insertedChunk.topic,
       insertedChunk.cluster,
       insertedChunk.content,
@@ -276,30 +404,38 @@ export class MemoryStore {
     return mapChunkRow(row);
   }
 
-  public getByTier(tier: Tier): MemoryChunk[] {
-    const rows = this.db.prepare<[Tier], MemoryChunkRow>(
-      `SELECT * FROM memory_chunks WHERE tier = ? ORDER BY created_at ASC`
-    ).all(tier);
+  public getByTier(tier: Tier, query?: MemoryScopeQuery): MemoryChunk[] {
+    const scopeFilter = buildScopeFilterClause(query);
+    const rows = this.db.prepare<unknown[], MemoryChunkRow>(
+      `SELECT * FROM memory_chunks WHERE tier = ?${scopeFilter.sql} ORDER BY created_at ASC`
+    ).all(tier, ...scopeFilter.params);
+
+    if (scopeFilter.requiresInMemoryFilter) {
+      return applyScopeFilter(rows, query);
+    }
 
     return rows.map((row) => mapChunkRow(row));
   }
 
-  public getByIds(ids: string[]): MemoryChunk[] {
+  public getByIds(ids: string[], query?: MemoryScopeQuery): MemoryChunk[] {
     if (ids.length === 0) {
       return [];
     }
 
     const uniqueIds = Array.from(new Set(ids));
     const placeholders = uniqueIds.map(() => '?').join(', ');
+    const scopeFilter = buildScopeFilterClause(query);
     const rows = this.db.prepare<unknown[], MemoryChunkRow>(
       `
       SELECT *
       FROM memory_chunks
       WHERE id IN (${placeholders})
+      ${scopeFilter.sql}
       `
-    ).all(...uniqueIds);
+    ).all(...uniqueIds, ...scopeFilter.params);
 
-    const byId = new Map(rows.map((row) => [row.id, mapChunkRow(row)]));
+    const filteredRows = scopeFilter.requiresInMemoryFilter ? applyScopeFilter(rows, query) : rows.map((row) => mapChunkRow(row));
+    const byId = new Map(filteredRows.map((chunk) => [chunk.id, chunk]));
     return uniqueIds
       .map((id) => byId.get(id))
       .filter((chunk): chunk is MemoryChunk => chunk !== undefined);
@@ -399,6 +535,90 @@ export class MemoryStore {
       `SELECT * FROM memory_chunks ORDER BY id ASC`
     ).all();
     return rows.map((row) => mapChunkRow(row));
+  }
+
+  public archiveChunks(
+    entries: Array<{ chunk: MemoryChunk; decayScore: number; archiveReason: ArchiveReason }>,
+    timestamp: string
+  ): void {
+    assertActiveTransaction(this.db, 'archiveChunks');
+
+    if (entries.length === 0) {
+      return;
+    }
+
+    const insertArchived = this.db.prepare(
+      `
+      INSERT INTO archived_chunks (
+        id,
+        memory_type,
+        tier,
+        scope_level,
+        project_id,
+        session_id,
+        topic,
+        cluster,
+        content,
+        raw_char_count,
+        compressed_content,
+        compressed_char_count,
+        compression_status,
+        compression_retries,
+        compression_error,
+        compressed_at,
+        embedding_status,
+        access_count,
+        decay_score,
+        related,
+        source_ingester,
+        metadata,
+        created_at,
+        updated_at,
+        last_accessed_at,
+        archived_at,
+        archive_reason
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `
+    );
+    const deleteActive = this.db.prepare<[string]>(`DELETE FROM memory_chunks WHERE id = ?`);
+
+    for (const entry of entries) {
+      const chunk = entry.chunk;
+      insertArchived.run(
+        chunk.id,
+        chunk.memoryType,
+        chunk.tier,
+        chunk.scope.level,
+        chunk.scope.projectId ?? null,
+        chunk.scope.sessionId ?? null,
+        chunk.topic,
+        chunk.cluster,
+        chunk.content,
+        chunk.rawCharCount,
+        chunk.compressedContent,
+        chunk.compressedCharCount,
+        chunk.compressionStatus,
+        chunk.compressionRetries,
+        chunk.compressionError,
+        chunk.compressedAt,
+        chunk.embeddingStatus,
+        chunk.accessCount,
+        entry.decayScore,
+        JSON.stringify(chunk.related),
+        chunk.sourceIngester,
+        JSON.stringify(chunk.metadata),
+        chunk.createdAt,
+        timestamp,
+        chunk.lastAccessedAt,
+        timestamp,
+        entry.archiveReason
+      );
+
+      const result = deleteActive.run(chunk.id);
+      if (result.changes === 0) {
+        throw new Error(`Memory chunk not found: ${chunk.id}`);
+      }
+    }
   }
 
   public batchUpdateTiers(updates: Array<{ id: string; tier: Tier }>): void {
@@ -508,50 +728,65 @@ export class MemoryStore {
     return mapTierZeroRow(row);
   }
 
-  public getByMemoryType(type: MemoryType): MemoryChunk[] {
-    const rows = this.db.prepare<[MemoryType], MemoryChunkRow>(
+  public getByMemoryType(type: MemoryType, query?: MemoryScopeQuery): MemoryChunk[] {
+    const scopeFilter = buildScopeFilterClause(query);
+    const rows = this.db.prepare<unknown[], MemoryChunkRow>(
       `
       SELECT *
       FROM memory_chunks
       WHERE memory_type = ?
+      ${scopeFilter.sql}
       ORDER BY created_at ASC
       `
-    ).all(type);
+    ).all(type, ...scopeFilter.params);
+
+    if (scopeFilter.requiresInMemoryFilter) {
+      return applyScopeFilter(rows, query);
+    }
 
     return rows.map((row) => mapChunkRow(row));
   }
 
-  public getByMemoryTypeAndTopic(type: MemoryType, topic: string): MemoryChunk[] {
-    const rows = this.db.prepare<[MemoryType, string], MemoryChunkRow>(
+  public getByMemoryTypeAndTopic(type: MemoryType, topic: string, query?: MemoryScopeQuery): MemoryChunk[] {
+    const scopeFilter = buildScopeFilterClause(query);
+    const rows = this.db.prepare<unknown[], MemoryChunkRow>(
       `
       SELECT *
       FROM memory_chunks
       WHERE memory_type = ?
         AND topic = ?
+      ${scopeFilter.sql}
       ORDER BY created_at ASC
       `
-    ).all(type, topic);
+    ).all(type, topic, ...scopeFilter.params);
+
+    if (scopeFilter.requiresInMemoryFilter) {
+      return applyScopeFilter(rows, query);
+    }
 
     return rows.map((row) => mapChunkRow(row));
   }
 
-  public getExistingTopicsByMemoryType(type: MemoryType, topics: string[]): Set<string> {
+  public getExistingTopicsByMemoryType(type: MemoryType, topics: string[], query?: MemoryScopeQuery): Set<string> {
     if (topics.length === 0) {
       return new Set();
     }
 
     const uniqueTopics = Array.from(new Set(topics));
     const placeholders = uniqueTopics.map(() => '?').join(', ');
-    const rows = this.db.prepare<unknown[], { topic: string }>(
+    const scopeFilter = buildScopeFilterClause(query);
+    const rows = this.db.prepare<unknown[], MemoryChunkRow>(
       `
-      SELECT DISTINCT topic
+      SELECT *
       FROM memory_chunks
       WHERE memory_type = ?
         AND topic IN (${placeholders})
+      ${scopeFilter.sql}
       `
-    ).all(type, ...uniqueTopics);
+    ).all(type, ...uniqueTopics, ...scopeFilter.params);
 
-    return new Set(rows.map((row) => row.topic));
+    const filteredRows = scopeFilter.requiresInMemoryFilter ? applyScopeFilter(rows, query) : rows.map((row) => mapChunkRow(row));
+    return new Set(filteredRows.map((row) => row.topic));
   }
 
   public countPendingCompression(): number {
@@ -587,6 +822,31 @@ export class MemoryStore {
     }
 
     return counts;
+  }
+
+  public countArchived(): number {
+    const row = this.db.prepare<[], CountRow>(
+      `
+      SELECT COUNT(*) as count
+      FROM archived_chunks
+      `
+    ).get();
+
+    return row?.count ?? 0;
+  }
+
+  public listArchived(limit = 25): ArchivedMemoryChunk[] {
+    const boundedLimit = Math.max(1, Math.floor(limit));
+    const rows = this.db.prepare<[number], ArchivedMemoryChunkRow>(
+      `
+      SELECT *
+      FROM archived_chunks
+      ORDER BY archived_at DESC, id ASC
+      LIMIT ?
+      `
+    ).all(boundedLimit);
+
+    return rows.map((row) => mapArchivedChunkRow(row));
   }
 
   public runInTransaction<T>(operation: () => T): T {

@@ -8,7 +8,7 @@ export type LocalDeterministicLLMClientOptions = {
   maxSummaryChars?: number;
 };
 
-const DEFAULT_MAX_SUMMARY_CHARS = 320;
+const DEFAULT_MAX_SUMMARY_CHARS = 4096;
 
 function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -119,7 +119,7 @@ export class LocalDeterministicLLMClient implements LLMClient {
       len: String(content.length)
     };
 
-    return YAML.stringify(payload).trim();
+    return YAML.stringify(payload, { lineWidth: 0 }).trim();
   }
 
   public async generateQuestions(content: string, count: number): Promise<string[]> {
@@ -160,6 +160,10 @@ export class LocalDeterministicLLMClient implements LLMClient {
 
     if (!bestLine || bestScore <= 0) {
       return 'NOT_FOUND';
+    }
+
+    if (bestLine.startsWith('sum:')) {
+      return bestLine.slice(4).trim().replace(/^['"]|['"]$/g, '');
     }
 
     return bestLine.slice(0, 220);

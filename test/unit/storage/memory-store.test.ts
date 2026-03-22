@@ -25,6 +25,7 @@ function createChunkInput(overrides: Partial<MemoryChunkInput> = {}): MemoryChun
   return {
     memoryType: 'profile',
     tier: 2,
+    scope: { level: 'global' },
     topic: 'topic-default',
     cluster: 'PERSONAL',
     content: 'chunk content',
@@ -64,6 +65,7 @@ describe('MemoryStore', () => {
     expect(fetched?.id).toBe(inserted.id);
     expect(fetched?.topic).toBe('alpha');
     expect(fetched?.tier).toBe(1);
+    expect(fetched?.scope).toEqual({ level: 'global', projectId: undefined, sessionId: undefined });
     expect(fetched?.compressionStatus).toBe('pending');
     expect(fetched?.compressionRetries).toBe(0);
     expect(fetched?.compressionError).toBeNull();
@@ -130,6 +132,78 @@ describe('MemoryStore', () => {
     expect(tierOne).toHaveLength(1);
     expect(tierOne[0]?.topic).toBe('tier-1');
     expect(tierOne[0]?.tier).toBe(1);
+  });
+
+  it('supports exact scope filtering for topic and memory type lookups', () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    harness.store.insertRaw(createChunkInput({
+      memoryType: 'project',
+      topic: 'alpha',
+      scope: { level: 'global' }
+    }));
+    harness.store.insertRaw(createChunkInput({
+      memoryType: 'project',
+      topic: 'alpha',
+      scope: { level: 'project', projectId: 'repo-a' }
+    }));
+
+    const scopedProjects = harness.store.getByMemoryTypeAndTopic('project', 'alpha', {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'exact'
+    });
+
+    expect(scopedProjects).toHaveLength(1);
+    expect(scopedProjects[0]?.scope).toEqual({
+      level: 'project',
+      projectId: 'repo-a',
+      sessionId: undefined
+    });
+
+    const scopedByType = harness.store.getByMemoryType('project', {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'exact'
+    });
+    expect(scopedByType).toHaveLength(1);
+  });
+
+  it('supports visible scope filtering for retrieval-style queries', () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    const global = harness.store.insertRaw(createChunkInput({
+      tier: 1,
+      topic: 'global',
+      scope: { level: 'global' }
+    }));
+    const project = harness.store.insertRaw(createChunkInput({
+      tier: 1,
+      topic: 'project',
+      scope: { level: 'project', projectId: 'repo-a' }
+    }));
+    harness.store.insertRaw(createChunkInput({
+      tier: 1,
+      topic: 'other-project',
+      scope: { level: 'project', projectId: 'repo-b' }
+    }));
+    const session = harness.store.insertRaw(createChunkInput({
+      tier: 1,
+      topic: 'session',
+      scope: { level: 'session', projectId: 'repo-a', sessionId: 'sess-1' }
+    }));
+
+    const projectVisible = harness.store.getByTier(1, {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'visible'
+    });
+    expect(projectVisible.map((chunk) => chunk.id)).toEqual([global.id, project.id]);
+
+    const sessionVisible = harness.store.getByTier(1, {
+      scope: { level: 'session', projectId: 'repo-a', sessionId: 'sess-1' },
+      visibility: 'visible'
+    });
+    expect(sessionVisible.map((chunk) => chunk.id)).toEqual([global.id, project.id, session.id]);
   });
 
   it('prioritizes lower tier value chunks for pending compression', () => {
@@ -337,6 +411,59 @@ describe('MemoryStore', () => {
     expect(Array.from(existingTopics).sort()).toEqual(['alpha']);
   });
 
+  it('keeps topic existence checks scoped when requested', () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    harness.store.insertRaw(createChunkInput({
+      memoryType: 'knowledge',
+      topic: 'architecture',
+      scope: { level: 'project', projectId: 'repo-a' }
+    }));
+
+    const sameScope = harness.store.getExistingTopicsByMemoryType('knowledge', ['architecture'], {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'exact'
+    });
+    const otherScope = harness.store.getExistingTopicsByMemoryType('knowledge', ['architecture'], {
+      scope: { level: 'project', projectId: 'repo-b' },
+      visibility: 'exact'
+    });
+
+    expect(Array.from(sameScope)).toEqual(['architecture']);
+    expect(Array.from(otherScope)).toEqual([]);
+  });
+
+  it('supports exact session filtering without projectId through the in-memory guard', () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    harness.store.insertRaw(createChunkInput({
+      memoryType: 'conversation',
+      topic: 'deploy',
+      scope: { level: 'session', sessionId: 'session-1' }
+    }));
+    harness.store.insertRaw(createChunkInput({
+      memoryType: 'conversation',
+      topic: 'deploy',
+      scope: { level: 'session', projectId: 'repo-a', sessionId: 'session-1' }
+    }));
+
+    const exactSession = harness.store.getByMemoryTypeAndTopic('conversation', 'deploy', {
+      scope: { level: 'session', sessionId: 'session-1' },
+      visibility: 'exact'
+    });
+    const exactTopics = harness.store.getExistingTopicsByMemoryType('conversation', ['deploy'], {
+      scope: { level: 'session', sessionId: 'session-1' },
+      visibility: 'exact'
+    });
+    const emptyTopics = harness.store.getExistingTopicsByMemoryType('conversation', []);
+
+    expect(exactSession).toHaveLength(2);
+    expect(Array.from(exactTopics)).toEqual(['deploy']);
+    expect(Array.from(emptyTopics)).toEqual([]);
+  });
+
   it('records access in batch and reports counts by type/pending status', () => {
     const harness = createHarness();
     harnesses.push(harness);
@@ -354,6 +481,54 @@ describe('MemoryStore', () => {
     expect(byType.profile).toBe(1);
     expect(byType.project).toBe(1);
     expect(harness.store.countPendingCompression()).toBe(1);
+  });
+
+  it('archives chunks in transaction and lists archived entries by most recent first', () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    const first = harness.store.insertRaw(createChunkInput({ topic: 'first-archive', tier: 2 }));
+    const second = harness.store.insertRaw(createChunkInput({ topic: 'second-archive', tier: 1 }));
+
+    expect(() =>
+      harness.store.archiveChunks(
+        [{
+          chunk: first,
+          decayScore: 0.001,
+          archiveReason: 'stale_zero_access'
+        }],
+        '2026-03-22T00:00:00.000Z'
+      )
+    ).toThrow(/inside an active transaction/);
+
+    harness.store.runInTransaction(() => {
+      harness.store.archiveChunks(
+        [
+          {
+            chunk: first,
+            decayScore: 0.001,
+            archiveReason: 'stale_zero_access'
+          },
+          {
+            chunk: second,
+            decayScore: 0.002,
+            archiveReason: 'stale_zero_access'
+          }
+        ],
+        '2026-03-22T00:00:00.000Z'
+      );
+    });
+
+    expect(harness.store.getById(first.id)).toBeNull();
+    expect(harness.store.getById(second.id)).toBeNull();
+    expect(harness.store.countArchived()).toBe(2);
+
+    const archived = harness.store.listArchived(10);
+    expect(archived).toHaveLength(2);
+    expect(archived.map((chunk) => chunk.id).sort()).toEqual([first.id, second.id].sort());
+    expect(archived.every((chunk) => chunk.archiveReason === 'stale_zero_access')).toBe(true);
+    const firstArchived = archived.find((chunk) => chunk.id === first.id);
+    expect(firstArchived?.decayScore).toBe(0.001);
   });
 
   it('updates decay scores and pending compression marks in transaction', () => {

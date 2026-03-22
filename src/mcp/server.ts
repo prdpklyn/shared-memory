@@ -3,14 +3,48 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod/v4';
 
 import type { MemoryChunk, TierZeroIndex } from '../core/types.js';
+import type { OrderedPack } from '../pipeline/types.js';
 import { serializeRuntimeError } from './errors.js';
 import { MCP_OUTPUT_POLICY, applyPayloadSizePolicy } from './policy.js';
 import type { MemoryRuntime } from './runtime.js';
+
+const memoryScopeSchema = z.object({
+  level: z.enum(['global', 'project', 'session']),
+  projectId: z.string().min(1).optional(),
+  sessionId: z.string().min(1).optional()
+}).superRefine((scope, context) => {
+  if (scope.level === 'project' && scope.projectId === undefined) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['projectId'],
+      message: 'projectId is required when scope.level is "project".'
+    });
+  }
+
+  if (scope.level === 'session' && scope.sessionId === undefined) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['sessionId'],
+      message: 'sessionId is required when scope.level is "session".'
+    });
+  }
+});
+
+const sessionScopeSchema = memoryScopeSchema.superRefine((scope, context) => {
+  if (scope.level !== 'session' || scope.sessionId === undefined) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['level'],
+      message: 'log_action requires session scope with sessionId.'
+    });
+  }
+});
 
 type ChunkSummary = {
   id: string;
   memoryType: string;
   tier: number;
+  scope: MemoryChunk['scope'];
   topic: string;
   cluster: string;
   compressionStatus: string;
@@ -29,12 +63,26 @@ type TierZeroSummary = {
   content?: string;
 } | null;
 
+type PackedContextItemSummary = {
+  id: string;
+  sourceType: string;
+  score: number;
+  utilityPerToken: number;
+  tokenCount: number;
+  scope: MemoryChunk['scope'];
+  contentPreview: string;
+  content?: string;
+  signals: OrderedPack['items'][number]['candidate']['signals'];
+  provenance: OrderedPack['items'][number]['candidate']['provenance'];
+};
+
 function toChunkSummary(chunk: MemoryChunk): ChunkSummary {
   const previewSource = chunk.compressedContent ?? chunk.content;
   return {
     id: chunk.id,
     memoryType: chunk.memoryType,
     tier: chunk.tier,
+    scope: chunk.scope,
     topic: chunk.topic,
     cluster: chunk.cluster,
     compressionStatus: chunk.compressionStatus,
@@ -60,6 +108,29 @@ function toTierZeroSummary(tierZero: TierZeroIndex | null, includeFullContent: b
 
   if (includeFullContent) {
     summary.content = tierZero.content;
+  }
+
+  return summary;
+}
+
+function toPackedContextItemSummary(
+  item: OrderedPack['items'][number],
+  includeContent: boolean
+): PackedContextItemSummary {
+  const summary: PackedContextItemSummary = {
+    id: item.candidate.id,
+    sourceType: item.candidate.sourceType,
+    score: item.score,
+    utilityPerToken: item.utilityPerToken,
+    tokenCount: item.candidate.tokenCount,
+    scope: item.candidate.scope,
+    contentPreview: item.candidate.content.slice(0, MCP_OUTPUT_POLICY.maxContentPreviewChars),
+    signals: item.candidate.signals,
+    provenance: item.candidate.provenance
+  };
+
+  if (includeContent) {
+    summary.content = item.candidate.content;
   }
 
   return summary;
@@ -112,13 +183,96 @@ export function createMemoryMcpServer(runtime: MemoryRuntime): McpServer {
   });
 
   server.registerTool(
+    'memory.pack_context',
+    {
+      description: 'Assemble a scored, packed, and ordered context pack from the available sources.',
+      inputSchema: {
+        query: z.string().min(1),
+        tokenBudget: z.number().int().positive().max(200_000).optional(),
+        taskType: z.enum(['bug_fix', 'architecture', 'follow_up', 'exploration', 'general']).optional(),
+        scope: memoryScopeSchema.optional(),
+        resultLimit: z.number().int().positive().max(MCP_OUTPUT_POLICY.maxChunkResults).optional(),
+        includeContent: z.boolean().optional()
+      }
+    },
+    async ({ resultLimit, includeContent, ...args }) => {
+      return runSafeToolCall(async () => {
+        const pack = await runtime.packContext(args);
+        const limited = limitArray(
+          pack.items.map((item) => toPackedContextItemSummary(item, includeContent ?? true)),
+          resultLimit ?? 25
+        );
+
+        return {
+          items: limited.items,
+          itemCount: pack.items.length,
+          itemsTruncated: limited.truncated,
+          traceId: pack.traceId,
+          contextText: pack.contextText,
+          footer: pack.footer,
+          metadata: pack.metadata
+        };
+      });
+    }
+  );
+
+  server.registerTool(
+    'memory.log_action',
+    {
+      description: 'Record a session action for later context assembly.',
+      inputSchema: {
+        actionType: z.enum(['read', 'edit', 'query', 'decision']),
+        files: z.array(z.string().min(1)).optional(),
+        topic: z.string().min(1).optional(),
+        importance: z.number().min(0).max(1).optional(),
+        outcome: z.string().min(1).optional(),
+        scope: sessionScopeSchema
+      }
+    },
+    async (args) => {
+      return runSafeToolCall(async () => ({
+        action: runtime.logAction(args)
+      }));
+    }
+  );
+
+  server.registerTool(
+    'memory.inspect',
+    {
+      description: 'Inspect the current packed-context state, recent traces, graph, conventions, scorer weights, and archived chunks.',
+      inputSchema: {
+        view: z.enum(['summary', 'candidates', 'pack', 'traces', 'weights', 'graph', 'conventions', 'archived']),
+        traceId: z.string().min(1).optional(),
+        limit: z.number().int().positive().max(MCP_OUTPUT_POLICY.maxChunkResults).optional()
+      }
+    },
+    async (args) => runSafeToolCall(async () => runtime.inspect(args))
+  );
+
+  server.registerTool(
+    'memory.evaluate_trace',
+    {
+      description: 'Record explicit feedback for a packed-context trace and refresh learned scorer weights.',
+      inputSchema: {
+        traceId: z.string().min(1),
+        outcome: z.enum(['success', 'partial', 'miss']),
+        missedFiles: z.array(z.string().min(1)).optional(),
+        turnsToComplete: z.number().int().min(0).optional(),
+        qualitySignal: z.number().min(0).max(1).optional()
+      }
+    },
+    async (args) => runSafeToolCall(async () => runtime.evaluateTrace(args))
+  );
+
+  server.registerTool(
     'memory.ingest_profile',
     {
       description: 'Ingest profile memory using merge semantics.',
       inputSchema: {
         field: z.string().min(1).optional(),
         value: z.string().min(1).optional(),
-        fields: z.record(z.string(), z.string()).optional()
+        fields: z.record(z.string(), z.string()).optional(),
+        scope: memoryScopeSchema.optional()
       }
     },
     async (args) => {
@@ -135,7 +289,8 @@ export function createMemoryMcpServer(runtime: MemoryRuntime): McpServer {
       description: 'Ingest project memory using append semantics.',
       inputSchema: {
         projectName: z.string().min(1),
-        update: z.record(z.string(), z.unknown())
+        update: z.record(z.string(), z.unknown()),
+        scope: memoryScopeSchema.optional()
       }
     },
     async (args) => {
@@ -157,7 +312,8 @@ export function createMemoryMcpServer(runtime: MemoryRuntime): McpServer {
             content: z.string().min(1)
           })
         ).min(1),
-        topic: z.string().min(1).optional()
+        topic: z.string().min(1).optional(),
+        scope: memoryScopeSchema.optional()
       }
     },
     async (args) => {
@@ -176,7 +332,8 @@ export function createMemoryMcpServer(runtime: MemoryRuntime): McpServer {
         content: z.string().min(1),
         source: z.string().min(1).optional(),
         maxChunkChars: z.number().int().positive().optional(),
-        resultLimit: z.number().int().positive().max(MCP_OUTPUT_POLICY.maxChunkResults).optional()
+        resultLimit: z.number().int().positive().max(MCP_OUTPUT_POLICY.maxChunkResults).optional(),
+        scope: memoryScopeSchema.optional()
       }
     },
     async ({ resultLimit, ...args }) => {
@@ -227,12 +384,13 @@ export function createMemoryMcpServer(runtime: MemoryRuntime): McpServer {
         query: z.string().min(1),
         tierOneLimit: z.number().int().positive().max(MCP_OUTPUT_POLICY.maxChunkResults).optional(),
         tierTwoLimit: z.number().int().positive().max(MCP_OUTPUT_POLICY.maxChunkResults).optional(),
-        includeTierZeroContent: z.boolean().optional()
+        includeTierZeroContent: z.boolean().optional(),
+        scope: memoryScopeSchema.optional()
       }
     },
-    async ({ query, tierOneLimit, tierTwoLimit, includeTierZeroContent }) => {
+    async ({ query, tierOneLimit, tierTwoLimit, includeTierZeroContent, scope }) => {
       return runSafeToolCall(async () => {
-        const result = await runtime.retrieve(query);
+        const result = await runtime.retrieve(query, scope);
         const tierOne = limitArray(result.tierOne.map((chunk) => toChunkSummary(chunk)), tierOneLimit ?? 25);
         const tierTwo = limitArray(result.tierTwo.map((chunk) => toChunkSummary(chunk)), tierTwoLimit ?? 25);
 

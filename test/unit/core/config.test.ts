@@ -18,7 +18,8 @@ describe('config', () => {
         maxConcurrency: 3,
         rateLimitPauseMs: 60000,
         maxRetries: 3,
-        staleTimeoutMs: 300000
+        staleTimeoutMs: 300000,
+        fidelityThreshold: 0.7
       },
       rebalancer: {
         decayLambda: 0.1,
@@ -31,6 +32,12 @@ describe('config', () => {
       embeddingCache: {
         maxSize: 200,
         ttlMs: 3600000
+      },
+      retrieval: {
+        scorerWeights: {
+          semanticSimilarity: 0.7,
+          accessDecay: 0.3
+        }
       },
       yaml: {
         indent: 2,
@@ -60,7 +67,8 @@ describe('config', () => {
       maxConcurrency: 8,
       rateLimitPauseMs: DEFAULT_CONFIG.compressionWorker.rateLimitPauseMs,
       maxRetries: DEFAULT_CONFIG.compressionWorker.maxRetries,
-      staleTimeoutMs: DEFAULT_CONFIG.compressionWorker.staleTimeoutMs
+      staleTimeoutMs: DEFAULT_CONFIG.compressionWorker.staleTimeoutMs,
+      fidelityThreshold: DEFAULT_CONFIG.compressionWorker.fidelityThreshold
     });
   });
 });

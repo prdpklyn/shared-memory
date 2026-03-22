@@ -186,6 +186,7 @@ describe('ConversationSummarizer', () => {
     harness.store.insertRaw({
       memoryType: 'conversation',
       tier: 2,
+      scope: { level: 'global' },
       topic: 'broken-topic',
       cluster: 'REFERENCE',
       content: '   ',
@@ -220,5 +221,42 @@ describe('ConversationSummarizer', () => {
         messages: [{ role: 'user', content: 'summarize this' }]
       })
     ).rejects.toBeInstanceOf(IngesterValidationError);
+  });
+
+  it('does not reuse summaries from a different scope', async () => {
+    const harness = createHarness('Global summary');
+    harnesses.push(harness);
+
+    await harness.ingester.ingest({
+      topic: 'deploy',
+      messages: [{ role: 'user', content: 'Discuss deploy plan.' }]
+    });
+
+    harness.answerFromContextMock.mockResolvedValueOnce('Scoped summary');
+
+    await harness.ingester.ingest({
+      topic: 'deploy',
+      scope: {
+        level: 'session',
+        projectId: 'repo-a',
+        sessionId: 'session-1'
+      },
+      messages: [{ role: 'user', content: 'Session-specific deploy notes.' }]
+    });
+
+    const secondCall = harness.answerFromContextMock.mock.calls[1];
+    expect(secondCall?.[1]).not.toContain('Existing summary:\nGlobal summary');
+
+    const globalChunks = harness.store.getByMemoryTypeAndTopic('conversation', 'deploy', {
+      scope: { level: 'global' },
+      visibility: 'exact'
+    });
+    const sessionChunks = harness.store.getByMemoryTypeAndTopic('conversation', 'deploy', {
+      scope: { level: 'session', projectId: 'repo-a', sessionId: 'session-1' },
+      visibility: 'exact'
+    });
+
+    expect(globalChunks).toHaveLength(1);
+    expect(sessionChunks).toHaveLength(1);
   });
 });

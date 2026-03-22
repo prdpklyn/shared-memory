@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   COMPRESSION_STATUSES,
+  matchesMemoryScope,
+  normalizeMemoryScope,
   type MemoryChunk,
   type CompressionStatus,
   VALID_TRANSITIONS
@@ -11,6 +13,7 @@ const createChunk = (compressionRetries: number): MemoryChunk => ({
   id: 'chunk-1',
   memoryType: 'profile',
   tier: 1,
+  scope: { level: 'global' },
   topic: 'topic',
   cluster: 'PERSONAL',
   content: 'content',
@@ -75,5 +78,37 @@ describe('VALID_TRANSITIONS', () => {
     const retriedChunk = createChunk(3);
     expect(retryTransition.guard(retriedChunk)).toBe(false);
     expect(failedTransition.guard(retriedChunk)).toBe(true);
+  });
+});
+
+describe('memory scope helpers', () => {
+  it('defaults missing scope to global and validates required identifiers', () => {
+    expect(normalizeMemoryScope(undefined)).toEqual({ level: 'global' });
+    expect(normalizeMemoryScope({ level: 'project', projectId: 'alpha' })).toEqual({
+      level: 'project',
+      projectId: 'alpha',
+      sessionId: undefined
+    });
+
+    expect(() => normalizeMemoryScope({ level: 'project' })).toThrow(/projectId/i);
+    expect(() => normalizeMemoryScope({ level: 'session' })).toThrow(/sessionId/i);
+    expect(() => normalizeMemoryScope({ level: 'project', projectId: '   ' })).toThrow(/non-empty/i);
+  });
+
+  it('supports exact and visible scope matching', () => {
+    const globalScope = { level: 'global' } as const;
+    const projectScope = { level: 'project', projectId: 'alpha' } as const;
+    const sessionScope = { level: 'session', projectId: 'alpha', sessionId: 'session-1' } as const;
+    const sessionOnlyScope = { level: 'session', sessionId: 'session-1' } as const;
+
+    expect(matchesMemoryScope(globalScope)).toBe(true);
+    expect(matchesMemoryScope(globalScope, { scope: globalScope, visibility: 'exact' })).toBe(true);
+    expect(matchesMemoryScope(sessionScope, { scope: sessionOnlyScope, visibility: 'exact' })).toBe(true);
+    expect(matchesMemoryScope(globalScope, { scope: globalScope, visibility: 'visible' })).toBe(true);
+    expect(matchesMemoryScope(globalScope, { scope: projectScope, visibility: 'visible' })).toBe(true);
+    expect(matchesMemoryScope(projectScope, { scope: projectScope, visibility: 'visible' })).toBe(true);
+    expect(matchesMemoryScope(sessionScope, { scope: sessionScope, visibility: 'visible' })).toBe(true);
+    expect(matchesMemoryScope(sessionScope, { scope: projectScope, visibility: 'visible' })).toBe(false);
+    expect(matchesMemoryScope(projectScope, { scope: sessionScope, visibility: 'visible' })).toBe(true);
   });
 });

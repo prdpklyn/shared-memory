@@ -95,3 +95,87 @@ Alternatives Rejected: Keeping manual MCP-only wiring without plugin manifest, r
 Risk: Single-process runtime remains a practical throughput limit for high parallel tool traffic; queueing protects consistency but does not replace multi-process scaling.
 
 Follow-up: Add optional worker-process offload for heavy maintenance operations and startup vector-index hydration from persisted embeddings.
+
+## Unified Context Phase 2D (Hydration + Routing) - 2026-03-22
+
+Decision: Added a lazy `ContextHydrator` and `RoutedLLMClient` to the MCP runtime so `memory.pack_context` can warm graph/convention state, hot query embeddings, and session continuity while preserving the existing `LLMClient` interface and MCP tool surface.
+
+Reason: The unified context architecture needed Phase 2D to be real, not advisory. Hydration reduces cold-start overhead before packing, and routed execution enables hybrid local/cloud behavior without forcing every downstream component to understand multiple providers.
+
+Alternatives Rejected: Constructor-time background hydration, which would add hidden async startup behavior, and widening the `LLMClient` contract with provider-specific methods or prompt-tagged routing metadata.
+
+Risk: Hydration is still lazy on first `project` or `session` `memory.pack_context` use rather than watcher-driven, and the graph remains file-level rather than a full symbol graph.
+
+Follow-up: Add `memory.inspect` visibility hooks, richer graph/symbol awareness, and optional persistent feedback learning on top of the new hydration/routing summaries.
+
+## Unified Context Phase 3B (memory.inspect) - 2026-03-22
+
+Decision: Added `memory.inspect` as a first-class MCP tool backed by `src/pipeline/inspector.ts`, using the last recorded assembly snapshot plus live graph/convention/runtime state instead of creating a second retrieval pipeline.
+
+Reason: Community users need to understand what was packed, why it was selected, and what repo context is currently active without reading raw logs or rerunning tests.
+
+Alternatives Rejected: Returning debug internals on every `memory.pack_context` call and exposing graph/convention state only through `memory.stats`, which would not provide candidate-level or pack-level visibility.
+
+Risk: Trace history is still in-memory and short-lived, and graph/convention inspection remains a v1 snapshot rather than a full interactive explorer.
+
+Follow-up: Persist trace feedback, add richer graph inspection, and connect future archive/eviction views into `memory.inspect`.
+
+## Unified Context Phase 3A (Persistent Trace Feedback + Weight Learning) - 2026-03-22
+
+Decision: Added durable `retrieval_traces` and `trace_feedback` storage, introduced `memory.evaluate_trace` for explicit trace outcomes, and wired a `TraceWeightLearner` that recomputes per-task signal weights from persisted feedback and applies them to `AdaptiveScorer`.
+
+Reason: The architecture already had a trace logger stage and adaptive scorer, but the loop was not closed. Community users need outcomes to survive restarts, and the runtime needs a conservative way to improve future packs from actual usage instead of static heuristics alone.
+
+Alternatives Rejected: Keeping feedback in-memory only, making the scorer query SQLite directly, and learning source-budget ratios before learning the signal weights that the current scorer actually uses.
+
+Risk: Learned weights are still live runtime state derived from stored traces rather than independently versioned snapshots, and the implicit-success heuristic is intentionally conservative.
+
+Follow-up: Add historical weight snapshots, richer trace analytics, and exportable evaluation views for longer-horizon tuning.
+
+## Unified Context Phase 3B Explainability Refinement - 2026-03-22
+
+Decision: Extended the packer and inspector so recent assembly snapshots are addressable by `traceId` and unselected candidates carry explicit drop reasons (`budget`, `source_cap`, `diversity`, `zero_tokens`).
+
+Reason: Community users need to answer both "why was this packed?" and "why was this candidate excluded?" without rerunning retrieval or reading raw test fixtures.
+
+Alternatives Rejected: Keeping `memory.inspect` latest-pack only and expecting clients to infer drop reasons from score order or remaining budget after the fact.
+
+Risk: Explainability history still lives in-memory and is capped to a short recent window, so restart durability and long-horizon audits remain future work.
+
+Follow-up: Persist inspectable trace history, connect feedback scoring to traces, and expand graph inspection beyond the current file-level snapshot.
+
+## Unified Context Phase 3C (Local Dashboard) - 2026-03-22
+
+Decision: Added a read-only `node:http` dashboard entrypoint in `src/dashboard/server.ts`, packaged static assets under `src/dashboard/public`, and wired `npm run dashboard` so community users can inspect runtime health, traces, pack/candidate explainability, learned weights, repo graph state, and convention sync state from the built output.
+
+Reason: The unified context pipeline had enough internal visibility to debug from tests and MCP calls, but community usage needs a lighter feedback loop for demos, onboarding, and day-to-day inspection.
+
+Alternatives Rejected: Pulling dashboard lifecycle control into MCP before the HTTP surface existed and introducing a heavier web framework for a static, local-only inspection UI.
+
+Risk: The shipped dashboard is a v1 read-only inspector. It does not yet include a session action timeline or a `memory.dashboard` MCP launcher, and the graph visualization remains a lightweight preview rather than a full force-directed explorer.
+
+Follow-up: Add session timeline views, decide whether `memory.dashboard` belongs in the MCP surface, and deepen graph interactivity only if the simpler local view stops being sufficient.
+
+## Unified Context Phase 4A (Archive Eviction) - 2026-03-22
+
+Decision: Added an `archived_chunks` table plus store/rebalancer support so `memory.rebalance` archives stale zero-access chunks instead of deleting them, and exposed the archive through `memory.inspect` and runtime stats.
+
+Reason: Long-running community installations need memory hygiene that does not silently destroy recoverability. Archiving keeps active retrieval lean while preserving enough evidence to debug or restore policy decisions later.
+
+Alternatives Rejected: Hard deletion during rebalance and leaving archived chunks in `memory_chunks` with a soft-delete flag, which would complicate retrieval filtering and Tier-2 search.
+
+Risk: Archive policy is intentionally conservative and currently fixed to one rule (`stale_zero_access`). More nuanced archive/restore policies may be needed after real workload feedback.
+
+Follow-up: Add archive restore/export flows only if community usage proves they are needed, and benchmark how much archive eviction improves retrieval precision on older databases.
+
+## Unified Context Phase 4B (Benchmark Harness) - 2026-03-22
+
+Decision: Added an executable benchmark runner under `src/benchmark`, backed by the published suite/report JSON contract, with a built entrypoint at `dist/src/benchmark/main.js`, Markdown summary rendering, and isolated synthetic fixture generation per benchmark case.
+
+Reason: Community release needs more than a benchmark vocabulary. It needs a repeatable, low-risk way to compare `baseline` retrieval against the shipped unified `pipeline` path without mutating a user's real memory DB or depending on network services.
+
+Alternatives Rejected: Benchmarking directly against a contributor's live workspace state, inventing benchmark-only runtime surfaces outside `memory.retrieve` and `memory.pack_context`, and fabricating subjective scores for `turnsToResolution` or `answerSpecificity` before a trustworthy review loop exists.
+
+Risk: The runner is intentionally conservative. It keeps manual-review metrics pending, uses synthetic fixtures derived from suite metadata, and should be treated as a regression harness rather than a public leaderboard.
+
+Follow-up: Add optional manual-review attachment flow for subjective metrics, expand suite coverage, and only then consider publishing measured project claims from generated reports.

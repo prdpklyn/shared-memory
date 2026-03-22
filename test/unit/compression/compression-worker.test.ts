@@ -35,6 +35,7 @@ const BASE_CONFIG: CompressionWorkerRuntimeConfig = {
   rateLimitPauseMs: 60_000,
   maxRetries: 3,
   staleTimeoutMs: 5 * 60 * 1000,
+  fidelityThreshold: 0.7,
   pollIntervalMs: 10
 };
 
@@ -56,6 +57,7 @@ function createChunkInput(overrides: Partial<InsertRawInput> = {}): InsertRawInp
   return {
     memoryType: 'profile',
     tier: 2,
+    scope: { level: 'global' },
     topic: 'topic',
     cluster: 'PERSONAL',
     content: 'chunk-content',
@@ -146,6 +148,39 @@ describe('CompressionWorker', () => {
     });
 
     await expect(worker.processOnce()).resolves.toEqual({ processed: 0, failed: 0 });
+  });
+
+  it('rejects compression results that fall below the fidelity threshold', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    const chunk = harness.store.insertRaw(createChunkInput({ topic: 'low-fidelity' }));
+    const llmClient = createLLMClient();
+    const validator = {
+      validate: vi.fn(async () => ({
+        score: 0.4,
+        questionCount: 1,
+        correctCount: 0,
+        mismatches: []
+      }))
+    } as unknown as FidelityValidator;
+
+    const worker = new CompressionWorker({
+      store: harness.store,
+      llmClient,
+      validator,
+      vectorIndex: harness.vectorIndex,
+      config: BASE_CONFIG
+    });
+
+    const result = await worker.processOnce();
+    const updated = harness.store.getById(chunk.id);
+
+    expect(result).toEqual({ processed: 0, failed: 1 });
+    expect(updated?.compressionStatus).toBe('pending');
+    expect(updated?.compressionRetries).toBe(1);
+    expect(updated?.compressedContent).toBeNull();
+    expect(harness.vectorIndex.count()).toBe(0);
   });
 
   it('pauses pool on RateLimitError and leaves pending chunks as pending', async () => {

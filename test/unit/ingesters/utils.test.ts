@@ -7,6 +7,7 @@ import {
   assertNonEmptyString,
   deepMergeRecords,
   mergeChunkContentRecords,
+  normalizeIngesterScope,
   normalizeWhitespace,
   parseYamlRecord
 } from '../../../src/ingesters/utils.js';
@@ -17,6 +18,7 @@ function createChunk(id: string, content: string): MemoryChunk {
     id,
     memoryType: 'profile',
     tier: 1,
+    scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'PERSONAL',
     content,
@@ -91,5 +93,14 @@ describe('ingester utils', () => {
 
   it('normalizes whitespace sequences', () => {
     expect(normalizeWhitespace('  a   b \n c  ')).toBe('a b c');
+  });
+
+  it('wraps invalid scope errors as ingester validation errors', () => {
+    expect(() =>
+      normalizeIngesterScope({
+        level: 'project',
+        projectId: '   '
+      })
+    ).toThrow(IngesterValidationError);
   });
 });

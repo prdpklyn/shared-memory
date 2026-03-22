@@ -14,6 +14,7 @@ function createChunk(
     id,
     memoryType: 'knowledge',
     tier: 2,
+    scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'REFERENCE',
     content,
@@ -71,6 +72,32 @@ describe('scoreChunks', () => {
   it('returns empty array for empty input', () => {
     const scored = scoreChunks([], [1, 0], new Map<string, number[]>());
     expect(scored).toEqual([]);
+  });
+
+  it('supports configurable scoring weights', () => {
+    const query = [1, 0];
+    const highSimilarity = createChunk('high-sim', 'chunk-a', 1);
+    const highAccess = createChunk('high-access', 'chunk-b', 10);
+    const embeddings = new Map<string, number[]>([
+      ['high-sim', [1, 0]],
+      ['high-access', [0.6, 0.8]]
+    ]);
+
+    const similarityWeighted = scoreChunks(
+      [highAccess, highSimilarity],
+      query,
+      embeddings,
+      { semanticSimilarity: 0.7, accessDecay: 0.3 }
+    );
+    const accessWeighted = scoreChunks(
+      [highAccess, highSimilarity],
+      query,
+      embeddings,
+      { semanticSimilarity: 0.2, accessDecay: 0.8 }
+    );
+
+    expect(similarityWeighted[0]?.chunk.id).toBe('high-sim');
+    expect(accessWeighted[0]?.chunk.id).toBe('high-access');
   });
 });
 

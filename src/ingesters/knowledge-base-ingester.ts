@@ -5,6 +5,7 @@ import type {
   MemoryChunk,
   MemoryFormatterFns,
   MemoryIngester,
+  MemoryScope,
   SemanticCluster
 } from '../core/types.js';
 import { parseMarkdownSections, type MarkdownSection } from '../parser/markdown-parser.js';
@@ -18,13 +19,14 @@ import {
 } from '../parser/table-detector.js';
 import { MemoryStore } from '../storage/memory-store.js';
 import { DuplicateChunkError, IngesterValidationError } from './errors.js';
-import { assertNonEmptyString, normalizeWhitespace } from './utils.js';
+import { assertNonEmptyString, normalizeIngesterScope, normalizeWhitespace } from './utils.js';
 import { buildPendingChunkInput } from './write-helpers.js';
 
 export type KnowledgeBaseInput = {
   content: string;
   source?: string;
   maxChunkChars?: number;
+  scope?: MemoryScope;
 };
 
 type FormatterDependency = Pick<MemoryFormatterFns, 'formatForStorage'>;
@@ -167,6 +169,7 @@ export class KnowledgeBaseIngester implements MemoryIngester<KnowledgeBaseInput,
   public async ingest(input: KnowledgeBaseInput): Promise<MemoryChunk[]> {
     const content = assertNonEmptyString(input.content, 'content');
     const source = input.source ? assertNonEmptyString(input.source, 'source') : undefined;
+    const scope = normalizeIngesterScope(input.scope);
 
     if (
       input.maxChunkChars !== undefined
@@ -228,7 +231,11 @@ export class KnowledgeBaseIngester implements MemoryIngester<KnowledgeBaseInput,
 
     const existingTopics = this.store.getExistingTopicsByMemoryType(
       this.memoryType,
-      candidates.map((candidate) => candidate.topic)
+      candidates.map((candidate) => candidate.topic),
+      {
+        scope,
+        visibility: 'exact'
+      }
     );
     const pendingTopics = new Set<string>();
 
@@ -243,6 +250,7 @@ export class KnowledgeBaseIngester implements MemoryIngester<KnowledgeBaseInput,
       this.store.insertRaw(buildPendingChunkInput({
         memoryType: this.memoryType,
         tier: 2,
+        scope,
         topic: candidate.topic,
         cluster: candidate.cluster,
         content: candidate.content,

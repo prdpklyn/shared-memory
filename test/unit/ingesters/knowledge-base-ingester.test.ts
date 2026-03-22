@@ -170,4 +170,35 @@ describe('KnowledgeBaseIngester', () => {
       })
     ).rejects.toBeInstanceOf(IngesterValidationError);
   });
+
+  it('allows duplicate topics across different scopes', async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    await harness.ingester.ingest({
+      content: '# Architecture Overview\nGlobal version.'
+    });
+
+    const scopedChunks = await harness.ingester.ingest({
+      content: '# Architecture Overview\nProject version.',
+      scope: {
+        level: 'project',
+        projectId: 'repo-a'
+      }
+    });
+
+    expect(scopedChunks).toHaveLength(1);
+
+    const globalChunks = harness.store.getByMemoryType('knowledge', {
+      scope: { level: 'global' },
+      visibility: 'exact'
+    });
+    const projectChunks = harness.store.getByMemoryType('knowledge', {
+      scope: { level: 'project', projectId: 'repo-a' },
+      visibility: 'exact'
+    });
+
+    expect(globalChunks).toHaveLength(1);
+    expect(projectChunks).toHaveLength(1);
+  });
 });

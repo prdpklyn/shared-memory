@@ -27,6 +27,7 @@ function createChunk(
     id,
     memoryType: 'knowledge',
     tier: 2,
+    scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'REFERENCE',
     content,
@@ -105,7 +106,18 @@ describe('RetrievalPipeline', () => {
       { id: 'a', distance: 0.05 },
       { id: 'b', distance: 0.2 }
     ]);
-    const vectorIndex: RetrievalVectorIndex = { search };
+    const getEmbedding = vi.fn(async (id: string) => {
+      if (id === 'a') {
+        return [1, 0];
+      }
+
+      if (id === 'b') {
+        return [0.8, 0.2];
+      }
+
+      return null;
+    });
+    const vectorIndex: RetrievalVectorIndex = { search, getEmbedding };
 
     const tierZeroFilter = new TierZeroFilter({
       store: {} as MemoryStore,
@@ -119,7 +131,11 @@ describe('RetrievalPipeline', () => {
       tierZeroFilter,
       relevanceScorer: scoreChunks,
       tokenCounter: createTokenCounterForTests(),
-      config: { tier2TopK: 5, tier2MaxTokens: 100 }
+      config: {
+        tier2TopK: 5,
+        tier2MaxTokens: 100,
+        scorerWeights: { semanticSimilarity: 0.7, accessDecay: 0.3 }
+      }
     });
 
     const result = await pipeline.retrieve('find relevant memory');
@@ -131,6 +147,8 @@ describe('RetrievalPipeline', () => {
     expect(result.tierTwo.map((chunk) => chunk.id)).toEqual(['a', 'b']);
     expect(result.totalTokenEstimate).toBe(expectedTokenEstimate);
     expect(search).toHaveBeenCalledTimes(1);
+    expect(getEmbedding).toHaveBeenCalledWith('a');
+    expect(getEmbedding).toHaveBeenCalledWith('b');
     expect(recordAccessBatch).toHaveBeenCalledTimes(1);
     expect(recordAccessBatch).toHaveBeenCalledWith(['a', 'b']);
     expect(recordAccess).not.toHaveBeenCalled();
@@ -150,7 +168,10 @@ describe('RetrievalPipeline', () => {
     };
 
     const search = vi.fn(async (_embedding: number[], _topK: number) => [{ id: 'x', distance: 0.1 }]);
-    const vectorIndex: RetrievalVectorIndex = { search };
+    const vectorIndex: RetrievalVectorIndex = {
+      search,
+      getEmbedding: vi.fn(async (_id: string) => null)
+    };
 
     const tierZeroFilter = new TierZeroFilter({
       store: {} as MemoryStore,
@@ -164,7 +185,11 @@ describe('RetrievalPipeline', () => {
       tierZeroFilter,
       relevanceScorer: scoreChunks,
       tokenCounter: createTokenCounterForTests(),
-      config: { tier2TopK: 5, tier2MaxTokens: 100 }
+      config: {
+        tier2TopK: 5,
+        tier2MaxTokens: 100,
+        scorerWeights: { semanticSimilarity: 0.7, accessDecay: 0.3 }
+      }
     });
 
     const result = await pipeline.retrieve('unrelated query');
@@ -207,7 +232,8 @@ describe('RetrievalPipeline', () => {
     };
 
     const vectorIndex: RetrievalVectorIndex = {
-      search: vi.fn(async () => [])
+      search: vi.fn(async () => []),
+      getEmbedding: vi.fn(async (_id: string) => null)
     };
 
     const tierZeroFilter = new TierZeroFilter({
@@ -225,7 +251,11 @@ describe('RetrievalPipeline', () => {
       tierZeroFilter,
       relevanceScorer: scoreChunks,
       tokenCounter: createTokenCounterForTests(),
-      config: { tier2TopK: 5, tier2MaxTokens: 100 }
+      config: {
+        tier2TopK: 5,
+        tier2MaxTokens: 100,
+        scorerWeights: { semanticSimilarity: 0.7, accessDecay: 0.3 }
+      }
     });
 
     const retrievalPromise = pipeline.retrieve('parallel-check');
@@ -240,5 +270,129 @@ describe('RetrievalPipeline', () => {
     tierOneDeferred.resolve(tierOne);
 
     await retrievalPromise;
+  });
+
+  it('passes the real query and stored chunk embeddings into the relevance scorer', async () => {
+    const tierZero = createTierZero({ topic: [1, 0] });
+    const tierTwo = createChunk('tier-two', 'match me', 3);
+    const store: RetrievalStore = {
+      getTierZeroIndex: vi.fn(async () => tierZero),
+      getByTier: vi.fn(async (_tier: 0 | 1 | 2) => []),
+      getById: vi.fn(async (_id: string) => null),
+      getByIds: vi.fn(async (_ids: string[]) => [tierTwo]),
+      recordAccess: vi.fn(async (_id: string) => undefined),
+      recordAccessBatch: vi.fn(async (_ids: string[]) => undefined)
+    };
+
+    const vectorIndex: RetrievalVectorIndex = {
+      search: vi.fn(async () => [{ id: tierTwo.id, distance: 0.05 }]),
+      getEmbedding: vi.fn(async (_id: string) => [0.25, 0.75])
+    };
+
+    const scorer = vi.fn(() => [
+      {
+        chunk: tierTwo,
+        score: 0.9,
+        embeddingSimilarity: 0.8,
+        accessWeight: 1
+      }
+    ]);
+    const tierZeroFilter = new TierZeroFilter({
+      store: {} as MemoryStore,
+      embeddingCache: new EmbeddingCache({ maxSize: 10, ttlMs: 60_000 }),
+      llmClient: createLlmClient(async () => [0.8, 0.6])
+    });
+
+    const pipeline = new RetrievalPipeline({
+      store,
+      vectorIndex,
+      tierZeroFilter,
+      relevanceScorer: scorer,
+      tokenCounter: createTokenCounterForTests(),
+      config: {
+        tier2TopK: 5,
+        tier2MaxTokens: 100,
+        scorerWeights: { semanticSimilarity: 0.6, accessDecay: 0.4 }
+      }
+    });
+
+    await pipeline.retrieve('query');
+
+    expect(scorer).toHaveBeenCalledTimes(1);
+    expect(scorer).toHaveBeenCalledWith(
+      [tierTwo],
+      [0.8, 0.6],
+      new Map([[tierTwo.id, [0.25, 0.75]]]),
+      { semanticSimilarity: 0.6, accessDecay: 0.4 }
+    );
+  });
+
+  it('passes visible scope filters to tier one and tier two loading', async () => {
+    const tierZero = createTierZero({ topic: [1, 0] });
+    const projectChunk = createChunk('project', 'project memory', 1, {
+      tier: 1,
+      scope: { level: 'project', projectId: 'repo-a' }
+    });
+    const sessionChunk = createChunk('session', 'session memory', 2, {
+      scope: { level: 'session', projectId: 'repo-a', sessionId: 'session-1' }
+    });
+
+    const getByTier = vi.fn(async (_tier: 0 | 1 | 2, _query?: unknown) => [projectChunk]);
+    const getByIds = vi.fn(async (_ids: string[], _query?: unknown) => [sessionChunk]);
+    const store: RetrievalStore = {
+      getTierZeroIndex: vi.fn(async () => tierZero),
+      getByTier,
+      getById: vi.fn(async (_id: string) => null),
+      getByIds,
+      recordAccess: vi.fn(async (_id: string) => undefined),
+      recordAccessBatch: vi.fn(async (_ids: string[]) => undefined)
+    };
+
+    const vectorIndex: RetrievalVectorIndex = {
+      search: vi.fn(async () => [{ id: sessionChunk.id, distance: 0.1 }]),
+      getEmbedding: vi.fn(async () => [1, 0])
+    };
+
+    const tierZeroFilter = new TierZeroFilter({
+      store: {} as MemoryStore,
+      embeddingCache: new EmbeddingCache({ maxSize: 10, ttlMs: 60_000 }),
+      llmClient: createLlmClient(async () => [1, 0])
+    });
+
+    const pipeline = new RetrievalPipeline({
+      store,
+      vectorIndex,
+      tierZeroFilter,
+      relevanceScorer: scoreChunks,
+      tokenCounter: createTokenCounterForTests(),
+      config: {
+        tier2TopK: 5,
+        tier2MaxTokens: 100,
+        scorerWeights: { semanticSimilarity: 0.7, accessDecay: 0.3 }
+      }
+    });
+
+    await pipeline.retrieve('scoped query', {
+      level: 'session',
+      projectId: 'repo-a',
+      sessionId: 'session-1'
+    });
+
+    expect(getByTier).toHaveBeenCalledWith(1, {
+      scope: {
+        level: 'session',
+        projectId: 'repo-a',
+        sessionId: 'session-1'
+      },
+      visibility: 'visible'
+    });
+    expect(getByIds).toHaveBeenCalledWith([sessionChunk.id], {
+      scope: {
+        level: 'session',
+        projectId: 'repo-a',
+        sessionId: 'session-1'
+      },
+      visibility: 'visible'
+    });
   });
 });

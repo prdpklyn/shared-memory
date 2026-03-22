@@ -19,6 +19,7 @@ export type CompressionWorkerOptions = {
   validator: FidelityValidator;
   vectorIndex: VectorIndex;
   config: CompressionWorkerRuntimeConfig;
+  onFidelityScore?: (score: number) => void;
 };
 
 type ProcessResult = {
@@ -42,6 +43,7 @@ export class CompressionWorker {
   private readonly validator: FidelityValidator;
   private readonly vectorIndex: VectorIndex;
   private readonly config: CompressionWorkerRuntimeConfig;
+  private readonly onFidelityScore?: (score: number) => void;
 
   private readonly pollIntervalMs: number;
 
@@ -57,6 +59,7 @@ export class CompressionWorker {
     this.validator = options.validator;
     this.vectorIndex = options.vectorIndex;
     this.config = options.config;
+    this.onFidelityScore = options.onFidelityScore;
     this.pollIntervalMs = options.config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   }
 
@@ -221,13 +224,18 @@ export class CompressionWorker {
 
     const compressed = await this.llmClient.compress(chunk.content, chunk.memoryType);
     parseAndValidateCompressionYaml(compressed);
+    const fidelity = await this.validator.validate(chunk.content, compressed);
+    this.onFidelityScore?.(fidelity.score);
+
+    if (fidelity.score < this.config.fidelityThreshold) {
+      throw new Error(
+        `Compression fidelity ${fidelity.score.toFixed(2)} below threshold ${this.config.fidelityThreshold.toFixed(2)}`
+      );
+    }
 
     const embedding = await this.llmClient.generateEmbedding(compressed);
     this.vectorIndex.upsert(chunk.id, embedding);
     this.store.updateCompressed(chunk.id, compressed, compressed.length);
-
-    // Keep validator dependency explicit for worker wiring, even when fidelity checks are deferred.
-    void this.validator;
   }
 
   private async handleChunkFailure(chunk: MemoryChunk, error: unknown): Promise<void> {

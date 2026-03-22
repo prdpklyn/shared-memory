@@ -4,13 +4,15 @@ import {
 import type {
   MemoryChunk,
   MemoryFormatterFns,
-  MemoryIngester
+  MemoryIngester,
+  MemoryScope
 } from '../core/types.js';
 import type { LLMClient } from '../compression/llm-client.js';
 import { MemoryStore } from '../storage/memory-store.js';
 import { IngesterValidationError } from './errors.js';
 import {
   assertNonEmptyString,
+  normalizeIngesterScope,
   normalizeWhitespace,
   parseYamlRecord
 } from './utils.js';
@@ -24,6 +26,7 @@ export type ConversationMessage = {
 export type ConversationInput = {
   messages: ConversationMessage[];
   topic?: string;
+  scope?: MemoryScope;
 };
 
 type ConversationLLMClient = Pick<LLMClient, 'answerFromContext'>;
@@ -115,8 +118,12 @@ export class ConversationSummarizer implements MemoryIngester<ConversationInput,
     const topic = input.topic
       ? assertNonEmptyString(input.topic, 'topic')
       : extractTopicFromMessages(messages, this.topicCharLimit);
+    const scope = normalizeIngesterScope(input.scope);
 
-    const existingForTopic = this.store.getByMemoryTypeAndTopic(this.memoryType, topic);
+    const existingForTopic = this.store.getByMemoryTypeAndTopic(this.memoryType, topic, {
+      scope,
+      visibility: 'exact'
+    });
     const latestExisting = existingForTopic[existingForTopic.length - 1];
     const existingSummary = latestExisting ? readSummary(latestExisting) : null;
     const transcript = toTranscript(messages);
@@ -144,6 +151,7 @@ export class ConversationSummarizer implements MemoryIngester<ConversationInput,
     const inserted = this.store.insertRaw(buildPendingChunkInput({
       memoryType: this.memoryType,
       tier: 2,
+      scope,
       topic,
       cluster: 'REFERENCE',
       content: formatted,

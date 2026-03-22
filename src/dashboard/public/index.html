@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unified Context Dashboard</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">Unified Context Pipeline</p>
+          <h1>Local Dashboard</h1>
+          <p class="lede">
+            Inspect packed traces, learned weights, repo context, and runtime health without leaving the workspace.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button id="refresh-button" class="button">Refresh</button>
+          <p id="status-line" class="status-line">Loading dashboard data...</p>
+        </div>
+      </header>
+
+      <main class="dashboard">
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="section-label">Overview</p>
+              <h2>Runtime Health</h2>
+            </div>
+          </div>
+          <div id="summary-cards" class="card-grid"></div>
+          <div id="summary-meta" class="meta-grid"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="section-label">Traces</p>
+              <h2>Pack History</h2>
+            </div>
+          </div>
+          <div id="trace-bars" class="chart-card"></div>
+          <div id="trace-table" class="table-card"></div>
+          <div id="trace-detail" class="detail-grid">
+            <article class="detail-card">
+              <h3>Pack Detail</h3>
+              <div id="pack-detail" class="detail-body empty-state">Select a trace to inspect its packed context.</div>
+            </article>
+            <article class="detail-card">
+              <h3>Candidate Detail</h3>
+              <div id="candidate-detail" class="detail-body empty-state">Candidate reasons appear here for the selected trace.</div>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel split">
+          <article class="panel-fragment">
+            <div class="panel-heading">
+              <div>
+                <p class="section-label">Weights</p>
+                <h2>Learned Profiles</h2>
+              </div>
+            </div>
+            <div id="weights-chart" class="chart-card"></div>
+            <div id="weights-table" class="table-card"></div>
+          </article>
+
+          <article class="panel-fragment">
+            <div class="panel-heading">
+              <div>
+                <p class="section-label">Repo Context</p>
+                <h2>Graph + Conventions</h2>
+              </div>
+            </div>
+            <div id="graph-card" class="chart-card"></div>
+            <div id="conventions-card" class="table-card"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

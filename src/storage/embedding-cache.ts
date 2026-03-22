@@ -41,6 +41,12 @@ export class EmbeddingCache {
     return [...entry.embedding];
   }
 
+  public has(text: string): boolean {
+    const key = normalizeEmbeddingCacheKey(text);
+    this.evictExpired();
+    return this.entries.has(key);
+  }
+
   public set(text: string, embedding: number[]): void {
     const key = normalizeEmbeddingCacheKey(text);
     this.evictExpired();

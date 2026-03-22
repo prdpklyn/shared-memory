@@ -1,4 +1,13 @@
-import type { TokenCounter, Tier, RetrievalResult, MemoryChunk, TierZeroIndex } from '../core/types.js';
+import type {
+  MemoryChunk,
+  MemoryScope,
+  MemoryScopeQuery,
+  RetrievalResult,
+  RetrievalScorerWeights,
+  Tier,
+  TierZeroIndex,
+  TokenCounter
+} from '../core/types.js';
 
 import type { TierZeroFilter } from './tier-zero-filter.js';
 import { scoreChunks, topK, type ScoredChunk } from './relevance-scorer.js';
@@ -12,20 +21,22 @@ type SearchResult = {
 
 export type RetrievalStore = {
   getTierZeroIndex(): MaybePromise<TierZeroIndex | null>;
-  getByTier(tier: Tier): MaybePromise<MemoryChunk[]>;
+  getByTier(tier: Tier, query?: MemoryScopeQuery): MaybePromise<MemoryChunk[]>;
   getById(id: string): MaybePromise<MemoryChunk | null>;
-  getByIds(ids: string[]): MaybePromise<MemoryChunk[]>;
+  getByIds(ids: string[], query?: MemoryScopeQuery): MaybePromise<MemoryChunk[]>;
   recordAccess(id: string): MaybePromise<void>;
   recordAccessBatch(ids: string[]): MaybePromise<void>;
 };
 
 export type RetrievalVectorIndex = {
   search(queryEmbedding: number[], topK: number): MaybePromise<SearchResult[]>;
+  getEmbedding(id: string): MaybePromise<number[] | null>;
 };
 
 export type RetrievalPipelineConfig = {
   tier2TopK: number;
   tier2MaxTokens: number;
+  scorerWeights: RetrievalScorerWeights;
 };
 
 export type RetrievalPipelineDependencies = {
@@ -43,26 +54,6 @@ function getChunkText(chunk: MemoryChunk): string {
 
 function toPromise<T>(value: MaybePromise<T>): Promise<T> {
   return Promise.resolve(value);
-}
-
-function clamp(min: number, value: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function distanceToSimilarity(distance: number): number {
-  return clamp(-1, 1 - distance, 1);
-}
-
-function buildSimilarityEmbeddings(results: SearchResult[]): Map<string, number[]> {
-  const embeddings = new Map<string, number[]>();
-
-  for (const result of results) {
-    const similarity = distanceToSimilarity(result.distance);
-    const orthogonalComponent = Math.sqrt(Math.max(0, 1 - similarity * similarity));
-    embeddings.set(result.id, [similarity, orthogonalComponent]);
-  }
-
-  return embeddings;
 }
 
 function sumTokenEstimates(tokenCounter: TokenCounter, texts: string[]): number {
@@ -97,12 +88,18 @@ export class RetrievalPipeline {
     this.config = config;
   }
 
-  public async retrieve(query: string): Promise<RetrievalResult> {
+  public async retrieve(query: string, scope?: MemoryScope): Promise<RetrievalResult> {
     const startedAtMs = Date.now();
+    const scopeQuery: MemoryScopeQuery | undefined = scope === undefined
+      ? undefined
+      : {
+        scope,
+        visibility: 'visible'
+      };
 
     const queryEmbeddingPromise = this.tierZeroFilter.getQueryEmbedding(query);
     const tierZeroPromise = toPromise(this.store.getTierZeroIndex());
-    const tierOnePromise = toPromise(this.store.getByTier(1));
+    const tierOnePromise = toPromise(this.store.getByTier(1, scopeQuery));
 
     const [queryEmbedding, tierZero, tierOne] = await Promise.all([
       queryEmbeddingPromise,
@@ -115,9 +112,14 @@ export class RetrievalPipeline {
     if (tierZero !== null && this.tierZeroFilter.shouldQueryTierTwo(queryEmbedding, tierZero)) {
       const searchResults = await toPromise(this.vectorIndex.search(queryEmbedding, this.config.tier2TopK));
       const uniqueSearchResults = this.uniqueSearchResults(searchResults);
-      const tierTwoCandidates = await this.loadTierTwoCandidates(uniqueSearchResults);
-      const chunkEmbeddings = buildSimilarityEmbeddings(uniqueSearchResults);
-      const scored = this.relevanceScorer(tierTwoCandidates, [1, 0], chunkEmbeddings);
+      const tierTwoCandidates = await this.loadTierTwoCandidates(uniqueSearchResults, scopeQuery);
+      const chunkEmbeddings = await this.loadTierTwoEmbeddings(tierTwoCandidates);
+      const scored = this.relevanceScorer(
+        tierTwoCandidates,
+        queryEmbedding,
+        chunkEmbeddings,
+        this.config.scorerWeights
+      );
       const selected = topK(scored, this.config.tier2TopK, this.config.tier2MaxTokens, this.tokenCounter);
 
       tierTwo = selected.map((entry) => entry.chunk);
@@ -151,10 +153,28 @@ export class RetrievalPipeline {
     return unique;
   }
 
-  private async loadTierTwoCandidates(results: SearchResult[]): Promise<MemoryChunk[]> {
+  private async loadTierTwoCandidates(results: SearchResult[], query?: MemoryScopeQuery): Promise<MemoryChunk[]> {
     const ids = results.map((result) => result.id);
-    const chunks = await toPromise(this.store.getByIds(ids));
+    const chunks = await toPromise(this.store.getByIds(ids, query));
     return chunks;
+  }
+
+  private async loadTierTwoEmbeddings(chunks: MemoryChunk[]): Promise<Map<string, number[]>> {
+    const entries = await Promise.all(
+      chunks.map(async (chunk) => ({
+        id: chunk.id,
+        embedding: await toPromise(this.vectorIndex.getEmbedding(chunk.id))
+      }))
+    );
+
+    const byId = new Map<string, number[]>();
+    for (const entry of entries) {
+      if (entry.embedding !== null) {
+        byId.set(entry.id, entry.embedding);
+      }
+    }
+
+    return byId;
   }
 
   private calculateTokenEstimate(

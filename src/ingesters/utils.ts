@@ -1,6 +1,10 @@
 import { parse as parseYaml } from 'yaml';
 
-import type { MemoryChunk } from '../core/types.js';
+import {
+  normalizeMemoryScope,
+  type MemoryChunk,
+  type MemoryScope
+} from '../core/types.js';
 import { IngesterValidationError } from './errors.js';
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -98,4 +102,13 @@ export function assertNonEmptyRecord(
   }
 
   return value;
+}
+
+export function normalizeIngesterScope(scope: MemoryScope | undefined): MemoryScope {
+  try {
+    return normalizeMemoryScope(scope);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Invalid scope.';
+    throw new IngesterValidationError(message, 'scope', error instanceof Error ? { cause: error } : undefined);
+  }
 }

@@ -1,45 +1,11 @@
 import { mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
-import type { ConfigOverrides } from '../core/config.js';
-import { RuntimeError } from './errors.js';
+import { parseConfigOverrides, resolveDbPath } from './bootstrap.js';
 import { createMemoryMcpServer } from './server.js';
 import { MemoryRuntime } from './runtime.js';
-
-function parseConfigOverrides(raw: string | undefined): ConfigOverrides | undefined {
-  if (!raw) {
-    return undefined;
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new RuntimeError('CONFIG_ERROR', 'Invalid MEMORY_CONFIG_OVERRIDES JSON', { cause: error });
-  }
-
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new RuntimeError('CONFIG_ERROR', 'MEMORY_CONFIG_OVERRIDES must be a JSON object.');
-  }
-
-  return parsed as ConfigOverrides;
-}
-
-function resolveDbPath(rawPath: string | undefined): string {
-  if (!rawPath || rawPath.trim().length === 0) {
-    const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
-    if (pluginRoot && pluginRoot.trim().length > 0) {
-      return resolve(homedir(), '.claude', 'plugins', 'data', 'llm-token-memory-optimization', 'memory.sqlite');
-    }
-
-    return resolve(process.cwd(), 'data', 'memory.sqlite');
-  }
-
-  return resolve(rawPath);
-}
 
 export async function startMemoryMcpServer(): Promise<void> {
   const dbPath = resolveDbPath(process.env.MEMORY_DB_PATH);
