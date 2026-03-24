@@ -14,6 +14,7 @@ function createChunk(status: CompressionStatus, retries = 0): MemoryChunk {
     id: 'chunk-1',
     memoryType: 'profile',
     tier: 2,
+    pinned: false,
     scope: { level: 'global' },
     topic: 'topic',
     cluster: 'PERSONAL',

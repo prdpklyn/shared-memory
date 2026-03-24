@@ -4,6 +4,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { ConfigOverrides } from '../core/config.js';
+import { buildMemoryHealthReport } from './health-builder.js';
+import { loadKnowledgeBriefing } from './knowledge-builder.js';
+import { simulatePackContext } from './simulate-handler.js';
+import { buildTimelinePayload } from './timeline-builder.js';
 import { parseConfigOverrides, resolveDbPath } from '../mcp/bootstrap.js';
 import { MemoryRuntime } from '../mcp/runtime.js';
 
@@ -111,6 +115,43 @@ function readStaticAsset(assetPath: string): string {
   return readFileSync(assetPath, 'utf8');
 }
 
+async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+
+  for await (const chunk of request) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+
+  if (chunks.length === 0) {
+    return {};
+  }
+
+  const body = Buffer.concat(chunks).toString('utf8').trim();
+  if (body.length === 0) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    throw new Error('Request body must be valid JSON.');
+  }
+}
+
+function readChunkIdFromBody(body: unknown): string {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new Error('Chunk action payload must be a JSON object.');
+  }
+
+  const record = body as Record<string, unknown>;
+  const id = typeof record.id === 'string' ? record.id.trim() : '';
+  if (id.length === 0) {
+    throw new Error('id is required for memory health actions.');
+  }
+
+  return id;
+}
+
 async function buildSummaryPayload(runtime: MemoryRuntime): Promise<Record<string, unknown>> {
   const summary = await runtime.inspect({ view: 'summary' });
   return {
@@ -157,13 +198,9 @@ export function createDashboardServer(options: DashboardServerOptions = {}): Sta
 
   const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
     try {
-      if (request.method !== 'GET') {
-        sendText(response, 405, 'Method Not Allowed');
-        return;
-      }
-
       const requestUrl = new URL(request.url ?? '/', 'http://127.0.0.1');
       const pathname = requestUrl.pathname;
+      const method = (request.method ?? 'GET').toUpperCase();
       const limits: DashboardLimits = {
         traceLimit: clampLimit(requestUrl.searchParams.get('limit'), 20),
         graphLimit: clampLimit(requestUrl.searchParams.get('limit'), 12),
@@ -172,45 +209,169 @@ export function createDashboardServer(options: DashboardServerOptions = {}): Sta
       };
 
       if (pathname === '/api/health') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         sendJson(response, 200, { ok: true, generatedAt: new Date().toISOString() });
         return;
       }
 
       if (pathname === '/api/dashboard') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         sendJson(response, 200, await buildDashboardPayload(runtime, limits));
         return;
       }
 
       if (pathname === '/api/summary') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         sendJson(response, 200, await buildSummaryPayload(runtime));
         return;
       }
 
       if (pathname === '/api/traces') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         const result = await runtime.inspect({ view: 'traces', limit: limits.traceLimit });
         sendJson(response, 200, result.data);
         return;
       }
 
       if (pathname === '/api/weights') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         const result = await runtime.inspect({ view: 'weights' });
         sendJson(response, 200, result.data);
         return;
       }
 
       if (pathname === '/api/graph') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         const result = await runtime.inspect({ view: 'graph', limit: limits.graphLimit });
         sendJson(response, 200, result.data);
         return;
       }
 
       if (pathname === '/api/conventions') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         const result = await runtime.inspect({ view: 'conventions', limit: limits.conventionLimit });
         sendJson(response, 200, result.data);
         return;
       }
 
+      if (pathname === '/api/knowledge') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
+
+        sendJson(response, 200, await loadKnowledgeBriefing(runtime, {
+          graphLimit: limits.graphLimit,
+          conventionLimit: limits.conventionLimit
+        }));
+        return;
+      }
+
+      if (pathname === '/api/simulate') {
+        if (method !== 'POST') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
+
+        try {
+          sendJson(response, 200, await simulatePackContext(runtime, await readJsonBody(request)));
+        } catch (error) {
+          sendJson(response, 400, {
+            ok: false,
+            error: error instanceof Error ? error.message : 'Unable to simulate context packing.'
+          });
+        }
+        return;
+      }
+
+      if (pathname === '/api/memory-health') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
+
+        sendJson(response, 200, await buildMemoryHealthReport(runtime, {
+          level: 'project',
+          projectId: runtime.projectId
+        }));
+        return;
+      }
+
+      if (pathname === '/api/memory-health/pin' || pathname === '/api/memory-health/archive' || pathname === '/api/memory-health/refresh') {
+        if (method !== 'POST') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
+
+        try {
+          const body = await readJsonBody(request);
+          const chunkId = readChunkIdFromBody(body);
+          const chunk = pathname.endsWith('/pin')
+            ? runtime.pinMemoryChunk(chunkId)
+            : pathname.endsWith('/archive')
+              ? runtime.archiveMemoryChunk(chunkId)
+              : runtime.refreshMemoryChunk(chunkId);
+
+          sendJson(response, 200, {
+            ok: true,
+            action: pathname.split('/').pop(),
+            chunkId: chunk.id
+          });
+        } catch (error) {
+          sendJson(response, 400, {
+            ok: false,
+            error: error instanceof Error ? error.message : 'Unable to update chunk state.'
+          });
+        }
+        return;
+      }
+
+      if (pathname === '/api/timeline') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
+
+        sendJson(response, 200, await buildTimelinePayload(runtime, {
+          limit: limits.traceLimit,
+          sessionActionLimit: limits.traceLimit,
+          traceLimit: limits.traceLimit,
+          activeChunkLimit: limits.candidateLimit,
+          archivedLimit: limits.traceLimit,
+          scope: {
+            level: 'project',
+            projectId: runtime.projectId
+          }
+        }));
+        return;
+      }
+
       if (pathname === '/api/pack') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         const traceId = requestUrl.searchParams.get('traceId');
         if (traceId === null || traceId.trim().length === 0) {
           sendJson(response, 400, { error: 'traceId is required for /api/pack.' });
@@ -223,6 +384,10 @@ export function createDashboardServer(options: DashboardServerOptions = {}): Sta
       }
 
       if (pathname === '/api/candidates') {
+        if (method !== 'GET') {
+          sendText(response, 405, 'Method Not Allowed');
+          return;
+        }
         const traceId = requestUrl.searchParams.get('traceId');
         if (traceId === null || traceId.trim().length === 0) {
           sendJson(response, 400, { error: 'traceId is required for /api/candidates.' });
@@ -238,7 +403,16 @@ export function createDashboardServer(options: DashboardServerOptions = {}): Sta
         return;
       }
 
-      const assetName = pathname === '/' ? 'index.html' : pathname.replace(/^\//, '');
+      if (method !== 'GET') {
+        sendText(response, 405, 'Method Not Allowed');
+        return;
+      }
+
+      const assetName = pathname === '/'
+        ? 'index-v2.html'
+        : pathname === '/legacy' || pathname === '/legacy/'
+          ? 'index.html'
+          : pathname.replace(/^\//, '');
       const assetPath = join(publicDirectory, assetName);
       if (!existsSync(assetPath)) {
         sendText(response, 404, 'Not Found');

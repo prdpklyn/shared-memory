@@ -7,6 +7,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
+      exclude: ['src/dashboard/public/**', 'test/**'],
       thresholds: {
         statements: 90,
         branches: 85,

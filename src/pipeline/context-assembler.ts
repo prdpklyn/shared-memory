@@ -143,24 +143,26 @@ export class ContextAssembler {
       orderedPack: pack
     });
 
-    this.traceLogger.logRetrieval({
-      traceId,
-      sessionId: normalizedScope.sessionId ?? 'global',
-      projectId: normalizedScope.projectId,
-      timestamp: new Date().toISOString(),
-      query: request.query,
-      taskType,
-      packedItems: pack.items.map((entry) => ({
-        id: entry.candidate.id,
-        sourceType: entry.candidate.sourceType,
-        score: entry.score,
-        signals: entry.candidate.signals,
-        sourceFiles: collectSourceFiles(entry.candidate)
-      })),
-      packedFiles: [...new Set(pack.items.flatMap((entry) => collectSourceFiles(entry.candidate)))],
-      totalTokens: pack.metadata.totalTokens,
-      retrievalLatencyMs: pack.metadata.retrievalLatencyMs
-    });
+    if (!request.dryRun) {
+      this.traceLogger.logRetrieval({
+        traceId,
+        sessionId: normalizedScope.sessionId ?? 'global',
+        projectId: normalizedScope.projectId,
+        timestamp: new Date().toISOString(),
+        query: request.query,
+        taskType,
+        packedItems: pack.items.map((entry) => ({
+          id: entry.candidate.id,
+          sourceType: entry.candidate.sourceType,
+          score: entry.score,
+          signals: entry.candidate.signals,
+          sourceFiles: collectSourceFiles(entry.candidate)
+        })),
+        packedFiles: [...new Set(pack.items.flatMap((entry) => collectSourceFiles(entry.candidate)))],
+        totalTokens: pack.metadata.totalTokens,
+        retrievalLatencyMs: pack.metadata.retrievalLatencyMs
+      });
+    }
 
     return pack;
   }

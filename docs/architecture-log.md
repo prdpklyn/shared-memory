@@ -152,9 +152,9 @@ Reason: The unified context pipeline had enough internal visibility to debug fro
 
 Alternatives Rejected: Pulling dashboard lifecycle control into MCP before the HTTP surface existed and introducing a heavier web framework for a static, local-only inspection UI.
 
-Risk: The shipped dashboard is a v1 read-only inspector. It does not yet include a session action timeline or a `memory.dashboard` MCP launcher, and the graph visualization remains a lightweight preview rather than a full force-directed explorer.
+Risk: The shipped dashboard entrypoint was intentionally conservative. It used a read-only inspector layout, had no session timeline, and kept graph visualization lightweight until the Phase 5 redesign proved what community users actually needed.
 
-Follow-up: Add session timeline views, decide whether `memory.dashboard` belongs in the MCP surface, and deepen graph interactivity only if the simpler local view stops being sufficient.
+Follow-up: Superseded by Phase 5. Keep the HTTP surface local-first, decide whether `memory.dashboard` belongs in the MCP surface, and deepen graph interactivity only if the simpler question-oriented view stops being sufficient.
 
 ## Unified Context Phase 4A (Archive Eviction) - 2026-03-22
 
@@ -179,3 +179,15 @@ Alternatives Rejected: Benchmarking directly against a contributor's live worksp
 Risk: The runner is intentionally conservative. It keeps manual-review metrics pending, uses synthetic fixtures derived from suite metadata, and should be treated as a regression harness rather than a public leaderboard.
 
 Follow-up: Add optional manual-review attachment flow for subjective metrics, expand suite coverage, and only then consider publishing measured project claims from generated reports.
+
+## Unified Context Phase 5 (Dashboard Redesign) - 2026-03-22
+
+Decision: Replaced the v1 component-organized dashboard landing page with a question-oriented v2 shell in `src/dashboard/public/index-v2.html`, backed by modular tab renderers and dedicated backend builders/routes for `Knowledge`, `Try It`, `Health`, and `Activity`, while preserving the original inspector behind a `Dev View` toggle.
+
+Reason: The v1 dashboard answered "what internals exist?" while community users need faster answers to "what does the system know?", "what will it pack?", "what needs attention?", and "what happened?".
+
+Alternatives Rejected: Continuing to grow the v1 internals-first UI, replacing the local dashboard with an MCP-only experience, and introducing a heavier frontend framework before the browser UX proved stable.
+
+Risk: The redesigned dashboard is still intentionally local-first. Graph visualization remains file-level, the legacy dev view is iframe-based rather than fully unified, and the health actions are operational helpers rather than a complete admin surface.
+
+Follow-up: Decide whether `memory.dashboard` belongs in the MCP surface, deepen graph visualization only if users need it, and add richer historical analytics only after the question-oriented workflow proves sufficient.

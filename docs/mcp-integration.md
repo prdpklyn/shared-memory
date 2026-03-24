@@ -9,13 +9,12 @@ This repository now exposes a plugin-ready MCP server for centralized memory and
 - Dev run (build + run): `npm run mcp:dev`
 - Local dashboard entry: `/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/dashboard/server.js`
 - Run local dashboard: `npm run dashboard`
-- Built dashboard entry: `/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/dashboard/server.js`
-- Run local dashboard: `npm run dashboard`
 
 ## Plugin Files
 
 - Plugin manifest: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/plugin.json`
-- MCP plugin config: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
+- Claude plugin MCP config: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/.mcp.json`
+- Generic local MCP config: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
 
 ## Exposed Tools
 
@@ -214,23 +213,6 @@ Useful `memory.stats` fields for Phase 2D:
 
 ## Local Dashboard
 
-Use `npm run dashboard` when you want a local, read-only inspection UI without going through MCP.
-
-The current dashboard surfaces:
-
-- runtime health and recent hydration/routing state
-- recent traces
-- exact pack/candidate inspection via `traceId`
-- learned weight profiles
-- repo graph preview
-- convention sync status
-
-The dashboard intentionally reuses the same runtime bootstrap helpers as MCP, so `MEMORY_DB_PATH` and `MEMORY_CONFIG_OVERRIDES` behave the same in both entrypoints.
-
-Use `memory.inspect` when you want to understand what the runtime actually packed or cached without reading raw test output.
-
-## Local Dashboard
-
 The repo now ships a read-only local dashboard that reuses the same runtime bootstrap as the MCP server.
 
 Start it with:
@@ -239,19 +221,35 @@ Start it with:
 npm run dashboard
 ```
 
-The dashboard is intended for local trust/debug workflows, not as a second control plane. It currently exposes:
+The dashboard is intended for local trust/debug workflows, not as a second control plane. It now exposes a question-oriented v2 view:
 
-- overview cards backed by `runtime.getStats()`
-- recent trace history plus `traceId` drilldown into pack/candidate explainability
-- current learned weight profiles and drift from defaults
-- current file-graph snapshot
-- current convention-file snapshot
+- `Knowledge`: project briefing, memory clusters, convention rules, and key files
+- `Try It`: dry-run `memory.pack_context` simulation for a query, task type, and token budget
+- `Health`: freshness/compression summaries plus `pin`, `archive`, and `refresh` actions
+- `Activity`: timeline view over session actions, traces, ingestion, compression, and archive events
+- `Dev View`: the original internal inspector for component-level debugging
 
 Current limits:
 
 - no `memory.dashboard` MCP tool yet
 - no historical weight time series yet
-- no session-action timeline yet
+- graph visualization is still a lightweight file-level preview
+
+Useful local checks:
+
+```bash
+npm run build
+npm run dashboard
+```
+
+Then verify:
+
+- `/` loads the v2 shell and `/legacy` loads the original inspector
+- `POST /api/simulate` returns results without creating a durable trace
+- `POST /api/memory-health/pin`, `/archive`, and `/refresh` succeed for known chunk ids
+- `/api/timeline` returns trace and session-action entries
+
+The dashboard intentionally reuses the same runtime bootstrap helpers as MCP, so `MEMORY_DB_PATH` and `MEMORY_CONFIG_OVERRIDES` behave the same in both entrypoints. Use `memory.inspect` when you want the same evidence directly at the MCP layer.
 
 Example summary request:
 

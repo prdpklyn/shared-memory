@@ -108,8 +108,10 @@ export class RetrievalPipeline {
     ]);
 
     let tierTwo: MemoryChunk[] = [];
+    const shouldSearchTierTwo = tierZero === null
+      || this.tierZeroFilter.shouldQueryTierTwo(queryEmbedding, tierZero);
 
-    if (tierZero !== null && this.tierZeroFilter.shouldQueryTierTwo(queryEmbedding, tierZero)) {
+    if (shouldSearchTierTwo) {
       const searchResults = await toPromise(this.vectorIndex.search(queryEmbedding, this.config.tier2TopK));
       const uniqueSearchResults = this.uniqueSearchResults(searchResults);
       const tierTwoCandidates = await this.loadTierTwoCandidates(uniqueSearchResults, scopeQuery);

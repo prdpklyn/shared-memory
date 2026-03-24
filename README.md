@@ -8,7 +8,7 @@ Centralized memory and token management for multi-LLM workflows, exposed through
 - Token-budgeted retrieval (Tier-0, Tier-1, Tier-2).
 - Ingestion adapters for profile, project, conversation, and knowledge-base content.
 - Compression + rebalancing workflows to keep memory useful and cost-aware.
-- Local dashboard for trace, weight, graph, and convention visibility.
+- Local question-oriented dashboard with Knowledge, Try It, Health, Activity, and Dev View.
 - Benchmark harness with JSON reports and Markdown summaries for community evaluation.
 - Safe MCP boundary policies (typed errors, payload caps, preview truncation).
 
@@ -23,7 +23,7 @@ Centralized memory and token management for multi-LLM workflows, exposed through
 - Unified context pipeline: `/Users/thepradeeps/Documents/llm-token-memory-optimization/src/pipeline`
 - Repo graph + dashboard: `/Users/thepradeeps/Documents/llm-token-memory-optimization/src/graph`, `/Users/thepradeeps/Documents/llm-token-memory-optimization/src/dashboard`
 - MCP runtime/server: `/Users/thepradeeps/Documents/llm-token-memory-optimization/src/mcp`
-- Plugin manifests: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/plugin.json`, `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
+- Plugin manifests: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/plugin.json`, `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/.mcp.json`, `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
 
 ## Requirements
 
@@ -73,20 +73,19 @@ Optional overrides:
 - `MEMORY_DB_PATH`
 - `MEMORY_CONFIG_OVERRIDES`
 
-The dashboard is read-only. It reuses the same runtime bootstrap as the MCP server and surfaces:
+The dashboard reuses the same runtime bootstrap as the MCP server. The v2 question-oriented view surfaces:
 
-- runtime health and hydration/routing state
-- recent retrieval traces
-- pack and candidate explainability by `traceId`
-- learned scorer weights
-- repo graph state
-- convention-file state
+- `Knowledge`: project briefing, cluster summaries, convention rules, and key files
+- `Try It`: dry-run context simulation for a query, task type, and token budget
+- `Health`: freshness bands, flagged chunks, and `pin` / `archive` / `refresh` actions
+- `Activity`: session timeline, traces, ingestion/compression/archive events
+- `Dev View`: the legacy component-oriented inspector behind a toggle
 
-Current v1 limits:
+Current limits:
 
 - no `memory.dashboard` MCP tool yet
-- no session action timeline yet
-- graph view is a lightweight local preview, not a full interactive force graph
+- the graph remains a lightweight file-level view, not a symbol-level explorer
+- learned weights are shown as current state, not historical time series
 
 ## Run the benchmark harness
 
@@ -172,12 +171,13 @@ All clients pointed at the same `MEMORY_DB_PATH` share memory and token decision
 
 ## Claude Code plugin usage
 
-This repo includes Claude plugin manifests:
+This repo includes separate configs for Claude plugin packaging and generic local MCP clients:
 
 - `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/plugin.json`
+- `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/.mcp.json`
 - `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
 
-The plugin config runs:
+The Claude plugin config runs:
 
 - command: `node`
 - args: `${CLAUDE_PLUGIN_ROOT}/dist/src/mcp/main.js`
@@ -195,6 +195,8 @@ Point the client’s MCP server entry to:
 - command: `node`
 - args: `[/Users/thepradeeps/Documents/llm-token-memory-optimization/dist/src/mcp/main.js]`
 - env: `MEMORY_DB_PATH`, `MEMORY_LLM_PROVIDER`
+
+The checked-in `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json` already uses that absolute built path, so tools like Codex can load it directly without plugin-specific variable expansion.
 
 ## Codex Desktop (UI) setup
 
@@ -595,13 +597,31 @@ The local dashboard is the quickest way to demo the unified context pipeline wit
 
 - Start it with `npm run dashboard`.
 - Open the printed local URL in a browser.
-- Use the trace table to drill into the exact pack and candidate decisions for a `traceId`.
-- Use the Overview, Weights, Graph, and Conventions panels to confirm what the runtime currently knows before tuning weights or source budgets.
+- Use `Knowledge` to confirm what the runtime currently knows about the repo before you trust a pack.
+- Use `Try It` to simulate a query without mutating trace history.
+- Use `Health` to pin, archive, or refresh chunks that need attention.
+- Use `Activity` to inspect recent session actions, traces, ingestion, compression, and archive events.
+- Use `Dev View` when you want the older internal inspector for debugging.
 
-Current v1 limits:
+Quick local validation:
+
+```bash
+npm run build
+npm run dashboard
+```
+
+Then verify:
+
+- `/` serves the v2 dashboard shell
+- `/legacy` serves the original inspector
+- `Try It` returns selected and dropped items without increasing `traceCount`
+- `Health` can pin, archive, and refresh a chunk
+- `Activity` shows trace and timeline events
+
+Current limits:
 
 - It is script-launched only; there is no `memory.dashboard` MCP tool yet.
-- Weight visualization shows current profiles and drift from defaults, not historical time-series snapshots.
+- Weight visualization shows current profiles and drift from defaults, not historical snapshots.
 - Repo graph visualization is based on the current file-level graph, not a full symbol-level explorer.
 
 ## Typical operational flow

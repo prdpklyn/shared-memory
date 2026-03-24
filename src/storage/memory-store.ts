@@ -21,6 +21,7 @@ type MemoryChunkRow = {
   id: string;
   memory_type: MemoryType;
   tier: number;
+  pinned: number;
   scope_level: MemoryScope['level'];
   project_id: string | null;
   session_id: string | null;
@@ -85,6 +86,7 @@ function mapChunkRow(row: MemoryChunkRow): MemoryChunk {
     id: row.id,
     memoryType: row.memory_type,
     tier: toTier(row.tier),
+    pinned: row.pinned === 1,
     scope: normalizeMemoryScope({
       level: row.scope_level,
       projectId: row.project_id ?? undefined,
@@ -240,7 +242,7 @@ export class MemoryStore {
   public insertRaw(
     chunk: Omit<
       MemoryChunk,
-      'id' | 'createdAt' | 'updatedAt' | 'compressedAt' | 'compressedContent' | 'compressedCharCount'
+      'id' | 'createdAt' | 'updatedAt' | 'compressedAt' | 'compressedContent' | 'compressedCharCount' | 'pinned'
     > & { scope?: MemoryScope }
   ): MemoryChunk {
     const now = new Date().toISOString();
@@ -249,6 +251,7 @@ export class MemoryStore {
       id: uuidv4(),
       memoryType: chunk.memoryType,
       tier: chunk.tier,
+      pinned: false,
       scope,
       topic: chunk.topic,
       cluster: chunk.cluster,
@@ -277,6 +280,7 @@ export class MemoryStore {
         id,
         memory_type,
         tier,
+        pinned,
         scope_level,
         project_id,
         session_id,
@@ -299,12 +303,13 @@ export class MemoryStore {
         created_at,
         updated_at,
         last_accessed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `
     ).run(
       insertedChunk.id,
       insertedChunk.memoryType,
       insertedChunk.tier,
+      insertedChunk.pinned ? 1 : 0,
       insertedChunk.scope.level,
       insertedChunk.scope.projectId ?? null,
       insertedChunk.scope.sessionId ?? null,
@@ -537,6 +542,30 @@ export class MemoryStore {
     return rows.map((row) => mapChunkRow(row));
   }
 
+  public pinChunk(id: string): MemoryChunk {
+    const now = new Date().toISOString();
+    const result = this.db.prepare<[string, string]>(
+      `
+      UPDATE memory_chunks
+      SET pinned = 1,
+          decay_score = 1.0,
+          updated_at = ?
+      WHERE id = ?
+      `
+    ).run(now, id);
+
+    if (result.changes === 0) {
+      throw new Error(`Memory chunk not found: ${id}`);
+    }
+
+    const chunk = this.getById(id);
+    if (chunk === null) {
+      throw new Error(`Memory chunk not found after pinning: ${id}`);
+    }
+
+    return chunk;
+  }
+
   public archiveChunks(
     entries: Array<{ chunk: MemoryChunk; decayScore: number; archiveReason: ArchiveReason }>,
     timestamp: string
@@ -553,6 +582,7 @@ export class MemoryStore {
         id,
         memory_type,
         tier,
+        pinned,
         scope_level,
         project_id,
         session_id,
@@ -577,7 +607,7 @@ export class MemoryStore {
         last_accessed_at,
         archived_at,
         archive_reason
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `
     );
     const deleteActive = this.db.prepare<[string]>(`DELETE FROM memory_chunks WHERE id = ?`);
@@ -588,6 +618,7 @@ export class MemoryStore {
         chunk.id,
         chunk.memoryType,
         chunk.tier,
+        chunk.pinned ? 1 : 0,
         chunk.scope.level,
         chunk.scope.projectId ?? null,
         chunk.scope.sessionId ?? null,
@@ -852,6 +883,43 @@ export class MemoryStore {
   public runInTransaction<T>(operation: () => T): T {
     const tx = this.db.transaction(operation);
     return tx();
+  }
+
+  public archiveChunkById(id: string, timestamp: string, archiveReason: ArchiveReason): MemoryChunk {
+    const chunk = this.getById(id);
+    if (chunk === null) {
+      throw new Error(`Memory chunk not found: ${id}`);
+    }
+
+    this.runInTransaction(() => {
+      this.archiveChunks([{ chunk, decayScore: chunk.decayScore, archiveReason }], timestamp);
+    });
+
+    return chunk;
+  }
+
+  public refreshChunk(id: string): MemoryChunk {
+    const now = new Date().toISOString();
+    const result = this.db.prepare<{ now: string; id: string }>(
+      `
+      UPDATE memory_chunks
+      SET decay_score = 1.0,
+          updated_at = @now,
+          last_accessed_at = COALESCE(last_accessed_at, @now)
+      WHERE id = @id
+      `
+    ).run({ now, id });
+
+    if (result.changes === 0) {
+      throw new Error(`Memory chunk not found: ${id}`);
+    }
+
+    const chunk = this.getById(id);
+    if (chunk === null) {
+      throw new Error(`Memory chunk not found after refresh: ${id}`);
+    }
+
+    return chunk;
   }
 
   public deleteById(id: string): boolean {

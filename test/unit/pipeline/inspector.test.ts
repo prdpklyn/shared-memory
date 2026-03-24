@@ -64,6 +64,7 @@ describe('ContextInspector', () => {
       id: 'archived-1',
       memoryType: 'knowledge',
       tier: 2,
+      pinned: false,
       scope: { level: 'global' },
       topic: 'old auth rule',
       cluster: 'REFERENCE',

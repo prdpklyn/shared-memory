@@ -5,10 +5,12 @@ import type { MemoryChunk, TierZeroIndex } from '../../../../src/core/types.js';
 import { MemorySource } from '../../../../src/pipeline/sources/memory-source.js';
 
 function createChunk(id: string, overrides: Partial<MemoryChunk> = {}): MemoryChunk {
+  const { pinned = false, ...rest } = overrides;
   return {
     id,
     memoryType: 'knowledge',
     tier: 2,
+    pinned,
     scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'REFERENCE',
@@ -29,7 +31,7 @@ function createChunk(id: string, overrides: Partial<MemoryChunk> = {}): MemoryCh
     createdAt: '2026-03-22T00:00:00.000Z',
     updatedAt: '2026-03-22T00:00:00.000Z',
     lastAccessedAt: null,
-    ...overrides
+    ...rest
   };
 }
 

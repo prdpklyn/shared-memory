@@ -284,7 +284,7 @@ export class TierRebalancer {
   }
 
   private shouldArchive(chunk: MemoryChunk, decayScore: number, now: Date): boolean {
-    if (chunk.accessCount !== 0 || decayScore > ARCHIVE_DECAY_THRESHOLD) {
+    if (chunk.pinned || chunk.accessCount !== 0 || decayScore > ARCHIVE_DECAY_THRESHOLD) {
       return false;
     }
 
@@ -298,6 +298,10 @@ export class TierRebalancer {
   }
 
   private calculateDecayScoreForRebalance(chunk: MemoryChunk, now: Date): number {
+    if (chunk.pinned) {
+      return 1;
+    }
+
     if (chunk.accessCount === 0) {
       const lastRelevantTimestamp = chunk.lastAccessedAt ?? chunk.createdAt;
       const lastRelevantTime = Date.parse(lastRelevantTimestamp);

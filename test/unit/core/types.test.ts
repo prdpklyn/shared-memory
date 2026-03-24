@@ -13,6 +13,7 @@ const createChunk = (compressionRetries: number): MemoryChunk => ({
   id: 'chunk-1',
   memoryType: 'profile',
   tier: 1,
+  pinned: false,
   scope: { level: 'global' },
   topic: 'topic',
   cluster: 'PERSONAL',

@@ -129,6 +129,7 @@ export interface MemoryChunk {
   id: string;
   memoryType: MemoryType;
   tier: Tier;
+  pinned: boolean;
   scope: MemoryScope;
   topic: string;
   cluster: SemanticCluster;

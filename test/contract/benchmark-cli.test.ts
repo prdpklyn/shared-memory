@@ -1,38 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
 
 import { afterEach, describe, expect, it } from 'vitest';
-
-type ProcessResult = {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-};
+import { runBuildWithLock, runCommand } from './helpers/build-lock.js';
 
 const tempDirs: string[] = [];
-
-function runCommand(command: string, args: string[], cwd: string): Promise<ProcessResult> {
-  return new Promise((resolveResult, reject) => {
-    const child = spawn(command, args, { cwd, env: process.env });
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk);
-    });
-
-    child.stderr.on('data', (chunk) => {
-      stderr += String(chunk);
-    });
-
-    child.on('error', reject);
-    child.on('close', (code) => {
-      resolveResult({ code, stdout, stderr });
-    });
-  });
-}
 
 afterEach(() => {
   for (const directory of tempDirs) {
@@ -44,7 +17,7 @@ afterEach(() => {
 describe('benchmark CLI packaging', () => {
   it('runs from built output and writes a JSON report', async () => {
     const root = resolve(process.cwd());
-    const build = await runCommand('npm', ['run', 'build'], root);
+    const build = await runBuildWithLock(root);
     expect(build.code).toBe(0);
 
     expect(existsSync(join(root, 'dist', 'src', 'benchmark', 'main.js'))).toBe(true);

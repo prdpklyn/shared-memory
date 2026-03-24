@@ -4,35 +4,9 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it } from 'vitest';
-
-type ProcessResult = {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-};
+import { runBuildWithLock } from './helpers/build-lock.js';
 
 const tempDirs: string[] = [];
-
-function runCommand(command: string, args: string[], cwd: string): Promise<ProcessResult> {
-  return new Promise((resolveResult, reject) => {
-    const child = spawn(command, args, { cwd, env: process.env });
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk);
-    });
-
-    child.stderr.on('data', (chunk) => {
-      stderr += String(chunk);
-    });
-
-    child.on('error', reject);
-    child.on('close', (code) => {
-      resolveResult({ code, stdout, stderr });
-    });
-  });
-}
 
 async function waitForMessage(stream: NodeJS.ReadableStream, pattern: RegExp, timeoutMs: number): Promise<void> {
   await new Promise<void>((resolveWait, rejectWait) => {
@@ -66,12 +40,15 @@ afterEach(() => {
 describe('dashboard packaging', () => {
   it('copies dashboard assets into dist and starts from built output', async () => {
     const root = resolve(process.cwd());
-    const build = await runCommand('npm', ['run', 'build'], root);
+    const build = await runBuildWithLock(root);
     expect(build.code).toBe(0);
 
     expect(existsSync(join(root, 'dist', 'src', 'dashboard', 'public', 'index.html'))).toBe(true);
+    expect(existsSync(join(root, 'dist', 'src', 'dashboard', 'public', 'index-v2.html'))).toBe(true);
     expect(existsSync(join(root, 'dist', 'src', 'dashboard', 'public', 'app.js'))).toBe(true);
+    expect(existsSync(join(root, 'dist', 'src', 'dashboard', 'public', 'app-shell.js'))).toBe(true);
     expect(existsSync(join(root, 'dist', 'src', 'dashboard', 'public', 'styles.css'))).toBe(true);
+    expect(existsSync(join(root, 'dist', 'src', 'dashboard', 'public', 'styles-v2.css'))).toBe(true);
 
     const dataDir = mkdtempSync(join(tmpdir(), 'dashboard-smoke-'));
     tempDirs.push(dataDir);

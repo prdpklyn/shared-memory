@@ -164,6 +164,7 @@ export interface AssemblyRequest {
   tokenBudget: number;
   scope?: MemoryScope;
   taskType?: TaskType;
+  dryRun?: boolean;
   diversityPenalty?: number;
   overlapThreshold?: number;
   sourceBudgetRatios?: Partial<SourceBudgetRatios>;

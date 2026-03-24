@@ -28,9 +28,11 @@ MCP tool boundary lives in:
 ## Plugin Packaging
 
 - Plugin manifest: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/plugin.json`
-- Plugin MCP config: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
+- Claude plugin MCP config: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.claude-plugin/.mcp.json`
+- Generic local MCP config: `/Users/thepradeeps/Documents/llm-token-memory-optimization/.mcp.json`
 
-The plugin MCP config resolves server path using `${CLAUDE_PLUGIN_ROOT}` to stay within plugin path constraints.
+The Claude plugin MCP config resolves server path using `${CLAUDE_PLUGIN_ROOT}` to stay within plugin path constraints.
+The repo-level `.mcp.json` uses the concrete built entry so local clients like Codex can launch it without plugin-specific variable expansion.
 
 Separate from the MCP entrypoint, the repo now ships a local read-only dashboard:
 
@@ -170,8 +172,8 @@ Output policy implementation:
 - `memory.evaluate_trace` records explicit pack outcomes, and the runtime also infers lightweight implicit misses/successes from `memory.log_action`.
 - Learned scorer weights are recomputed from persisted trace feedback with a conservative EMA and applied per task type.
 - `memory.rebalance` now archives stale zero-access chunks into `archived_chunks` instead of deleting them.
-- A local dashboard exposes traces, explainability, learned weights, graph state, and convention sync state without requiring raw MCP output inspection.
-- A read-only local dashboard now sits on top of `memory.stats` and `memory.inspect`, giving community users a browser view for traces, weights, graph state, and convention state without adding a second write path.
+- A local dashboard exposes a question-oriented browser view on top of `memory.stats`, `memory.inspect`, trace history, and session actions.
+- The v2 dashboard now organizes visibility by user question: `Knowledge`, `Try It`, `Health`, `Activity`, plus a `Dev View` fallback for the older component-oriented inspector.
 - A benchmark runner now consumes the published suite metadata contract and emits JSON-first reports plus Markdown summaries without adding any benchmark-only MCP tool surface.
 
 ### Serialized heavy operations
@@ -196,7 +198,7 @@ Output policy implementation:
 - `memory.stats` payload contract now covers hydration and routing summaries.
 - Trace feedback, weight learning, and plugin-build startup are covered by unit/contract tests.
 - Plugin packaging and startup smoke test from built output.
-- Dashboard HTTP routes are covered by unit tests, and built dashboard startup plus static asset packaging are covered by contract smoke tests.
+- Dashboard HTTP routes and builder logic are covered by unit tests, and built dashboard startup plus static asset packaging are covered by contract smoke tests.
 
 ### Deterministic acceptance
 
@@ -218,7 +220,8 @@ Output policy implementation:
 7. Monitor `memory.stats` for memory counts, session actions, trace counts, graph counts, hydration status, routing decisions, and cache behavior.
 8. Use `memory.inspect` when you need to debug what was packed, why a candidate was selected or dropped, what feedback was stored, what repo context is currently indexed, or what was archived by the rebalancer.
 9. Use `npm run dashboard` when you want the same visibility in a local browser view for demos, community support, or debugging.
-10. Use `npm run benchmark` when you want a repeatable, isolated regression report comparing `baseline` and `pipeline` behavior against the published benchmark contract.
+10. In the browser, use `Knowledge` to inspect repo understanding, `Try It` to dry-run a pack, `Health` to pin/archive/refresh chunks, and `Activity` to inspect recent events.
+11. Use `npm run benchmark` when you want a repeatable, isolated regression report comparing `baseline` and `pipeline` behavior against the published benchmark contract.
 
 For a release-style validation pass, use:
 

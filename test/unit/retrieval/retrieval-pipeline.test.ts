@@ -23,10 +23,12 @@ function createChunk(
   decayScore: number,
   overrides: Partial<MemoryChunk> = {}
 ): MemoryChunk {
+  const { pinned = false, ...rest } = overrides;
   return {
     id,
     memoryType: 'knowledge',
     tier: 2,
+    pinned,
     scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'REFERENCE',
@@ -47,7 +49,7 @@ function createChunk(
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     lastAccessedAt: null,
-    ...overrides
+    ...rest
   };
 }
 
@@ -202,6 +204,52 @@ describe('RetrievalPipeline', () => {
     expect(store.getById).not.toHaveBeenCalled();
     expect(store.recordAccess).not.toHaveBeenCalled();
     expect(store.recordAccessBatch).not.toHaveBeenCalled();
+  });
+
+  it('queries Tier2 when no Tier0 index exists yet', async () => {
+    const tierTwo = createChunk('project-memory', 'status: active', 4);
+    const store: RetrievalStore = {
+      getTierZeroIndex: vi.fn(async () => null),
+      getByTier: vi.fn(async (_tier: 0 | 1 | 2) => []),
+      getById: vi.fn(async (_id: string) => null),
+      getByIds: vi.fn(async (_ids: string[]) => [tierTwo]),
+      recordAccess: vi.fn(async (_id: string) => undefined),
+      recordAccessBatch: vi.fn(async (_ids: string[]) => undefined)
+    };
+
+    const search = vi.fn(async () => [{ id: tierTwo.id, distance: 0.05 }]);
+    const vectorIndex: RetrievalVectorIndex = {
+      search,
+      getEmbedding: vi.fn(async (_id: string) => [1, 0])
+    };
+
+    const tierZeroFilter = new TierZeroFilter({
+      store: {} as MemoryStore,
+      embeddingCache: new EmbeddingCache({ maxSize: 10, ttlMs: 60_000 }),
+      llmClient: createLlmClient(async () => [1, 0])
+    });
+
+    const pipeline = new RetrievalPipeline({
+      store,
+      vectorIndex,
+      tierZeroFilter,
+      relevanceScorer: scoreChunks,
+      tokenCounter: createTokenCounterForTests(),
+      config: {
+        tier2TopK: 5,
+        tier2MaxTokens: 100,
+        scorerWeights: { semanticSimilarity: 0.7, accessDecay: 0.3 }
+      }
+    });
+
+    const result = await pipeline.retrieve('project details');
+
+    expect(result.tierZero).toBeNull();
+    expect(result.tierOne).toEqual([]);
+    expect(result.tierTwo).toEqual([tierTwo]);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(store.getByIds).toHaveBeenCalledWith([tierTwo.id], undefined);
+    expect(store.recordAccessBatch).toHaveBeenCalledWith([tierTwo.id]);
   });
 
   it('starts embedding, Tier0, and Tier1 loading before awaiting any single source', async () => {

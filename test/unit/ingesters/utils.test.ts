@@ -18,6 +18,7 @@ function createChunk(id: string, content: string): MemoryChunk {
     id,
     memoryType: 'profile',
     tier: 1,
+    pinned: false,
     scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'PERSONAL',

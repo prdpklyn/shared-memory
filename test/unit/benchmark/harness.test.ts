@@ -10,6 +10,7 @@ function createChunk(id: string, source: string): MemoryChunk {
     id,
     memoryType: 'knowledge',
     tier: 1,
+    pinned: false,
     scope: { level: 'global' },
     topic: id,
     cluster: 'REFERENCE',

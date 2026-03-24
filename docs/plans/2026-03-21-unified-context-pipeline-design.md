@@ -1,7 +1,8 @@
 # Unified Context Assembly Pipeline -- Implementation Plan
 
 Date: 2026-03-21
-Status: Active implementation. Phase 0 complete, Phase 1 complete, Phase 2 complete for the planned v1 scope except richer graph depth follow-ups, Phase 3 complete for the shipped v1 scope with persistent trace feedback, weight learning, `memory.inspect`, and the local dashboard shipped, Phase 4 partially complete with 4A archive eviction and 4B benchmark harness shipped.
+Updated: 2026-03-22
+Status: Active implementation. Phases 0-2 complete. Phase 3 complete for pipeline + trace + inspect. Phase 4 partially complete (4A archive, 4B benchmark shipped). Phase 5 dashboard redesign shipped with question-oriented tabs, health actions, activity timeline, and dev-view fallback.
 Builds on: `docs/hybrid-memory-graph-context-review.md`
 
 ## Implementation Status
@@ -12,6 +13,7 @@ Architecture conformance:
 - The main approved v1 deviation is Phase 2 graph depth. The current graph layer is a dependency-light file graph with lexical retrieval and SQLite persistence, not the full tree-sitter symbol graph originally sketched.
 - Convention adapters follow the planned extension model and are wired as a first-class `convention` source.
 - Phase 2D ships as lazy scope-aware hydration on first `memory.pack_context` use for `project`/`session` scopes rather than eager constructor-time background warmup. This preserves the planned architecture without introducing hidden async startup behavior.
+- Phase 5 follows the redesign architecture from this plan: the shipped dashboard is organized around `Knowledge`, `Try It`, `Health`, and `Activity`, with the previous v1 inspector preserved behind a dev-view toggle rather than discarded.
 
 ### Completion Ledger
 
@@ -33,10 +35,17 @@ Architecture conformance:
 - [x] Phase 2 / 2D: startup hydration and cost router shipped through lazy `memory.pack_context` hydration, cached convention parsing, and routed local/cloud LLM execution.
 - [x] Phase 3 / 3A: persistent trace feedback and weight learning shipped through durable trace storage, `memory.evaluate_trace`, implicit trace heuristics, and runtime scorer updates.
 - [x] Phase 3 / 3B: `memory.inspect` views shipped through `src/pipeline/inspector.ts` and the MCP tool surface, with recent `traceId` history plus candidate/pack drop-reason explainability.
-- [x] Phase 3 / 3C: optional local dashboard shipped through the local read-only HTTP server and packaged static assets.
+- [~] Phase 3 / 3C: dashboard v1 shipped (server, static assets, API routes). UX redesign required -- current layout shows system internals rather than answering user questions. See Phase 5.
 - [x] Phase 4 / 4A: eviction and archive flow shipped through `archived_chunks`, rebalancer archive policy, `memory.inspect` archive visibility, and archived-count stats.
 - [x] Phase 4 / 4B: benchmark harness shipped through the published JSON contract, executable runner, isolated fixture generation, and Markdown summary export.
 - [ ] Phase 4 / 4C: convention-adapter expansion docs beyond v1 are still pending.
+- [x] Phase 5 / 5.0: dashboard redesign tab shell and contracts.
+- [x] Phase 5 / 5A: Knowledge tab (project briefing view).
+- [x] Phase 5 / 5B: Try It tab (simulated retrieval).
+- [x] Phase 5 / 5C: Health tab (memory hygiene).
+- [x] Phase 5 / 5D: Activity tab (timeline + traces).
+- [x] Phase 5 / 5E: Developer view toggle (preserve current view).
+- [x] Phase 5 / 5F: Integration, CSS, new server routes, tests.
 
 ### Remaining TODO
 
@@ -45,6 +54,19 @@ Architecture conformance:
 - [ ] Persist inspect history and graph/convention debugging state beyond the current in-memory snapshot window.
 - [ ] Add richer learned-weight observability/history if we want long-horizon tuning beyond the current live weight snapshot.
 - [ ] Expand benchmark suite coverage and add an optional manual-review attachment flow for subjective metrics.
+- [x] Dashboard redesign: replace component-organized layout with user-question-organized tabs (Phase 5).
+
+### Phase 5 Status
+
+- [x] `index-v2.html`, `app-shell.js`, and `styles-v2.css` now provide the shared question-oriented shell.
+- [x] `GET /api/knowledge` and `app-knowledge.js` ship the project briefing view.
+- [x] `POST /api/simulate` plus `dryRun` assembly support ship the Try It tab without persisting traces.
+- [x] `GET /api/memory-health` plus `pin`, `archive`, and `refresh` actions ship the Health tab.
+- [x] `GET /api/timeline` and `app-activity.js` ship the Activity timeline view.
+- [x] `app-devview.js` preserves the previous v1 inspector behind a toggle.
+- [x] Unit, contract, packaging, and coverage checks now pass for the redesigned dashboard.
+- [ ] Decide later whether a `memory.dashboard` MCP launcher is worth adding.
+- [ ] Deepen graph visualization only if the file-level view proves insufficient for community users.
 
 ## Design Decisions
 
@@ -416,14 +438,19 @@ Views:
 - `graph`: file/symbol graph summary (node count, edge count, top central files)
 - `conventions`: ingested convention files and their parsed chunks
 
-#### Local Web Dashboard (Phase 3)
+#### Local Web Dashboard (Phase 3 shipped, Phase 5 redesign)
 
-Served on `localhost:PORT` via a lightweight HTTP server. Shows:
-- Memory graph visualization (nodes = chunks, edges = related, color = tier)
-- Decay curve visualization per chunk
-- Token budget waterfall per retrieval
-- Convention file sync status
-- Weight drift over time
+Served on `localhost:PORT` via a lightweight HTTP server (`node:http`, no framework).
+
+**v1 (shipped)** shows system-internal views: runtime health cards, trace table, pack/candidate detail, weight bar chart, graph SVG, convention table. Organized by system component.
+
+**v2 (Phase 5 redesign)** reorganizes around user questions via four tabs:
+- **Knowledge**: "What does the system know about my project?"
+- **Try It**: "What will it pack for this query?"
+- **Health**: "What's fresh, what's stale, what needs attention?"
+- **Activity**: "What happened?"
+
+See Phase 5 for full specification and multi-agent workstream breakdown.
 
 ## Phase 0: Foundation Fixes
 
@@ -971,6 +998,352 @@ Current hardening limits:
 - Write `docs/convention-adapters.md` with instructions for adding new adapters
 - Write `docs/scoring-and-weights.md` explaining the math
 
+## Phase 5: Dashboard Redesign
+
+Status: Planning
+Duration: 1-2 weeks
+Dependencies: Phase 3C v1 (shipped), existing API routes
+Multi-agent: 6 parallel workstreams after tab shell contracts merge
+
+### Problem Statement
+
+The v1 dashboard is organized by system component (Runtime Health, Traces, Weights, Graph + Conventions). This answers "what are the system internals?" but users need answers to:
+
+1. **"What does it know about my project?"** -- readable summaries, not chunk counts
+2. **"What will it pack for this query?"** -- simulated retrieval, not empty trace tables
+3. **"What's fresh vs stale?"** -- actionable health signals with pin/archive/refresh actions
+4. **"What happened?"** -- chronological timeline, not abstract tables
+
+Specific v1 problems identified:
+- Graph visualization shows floating blobs with all ranks at 1.00 and no visible edges
+- Symbol dumps in UPPERCASE are noise, not signal
+- Weight table shows 5x5 grid of zeros when no drift has occurred
+- Empty states provide no guidance on what to do next
+- No interactivity beyond Refresh button
+- No simulated retrieval ("Try It") capability
+
+### Architecture: Tab-Based User-Question Layout
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Unified Context Pipeline              [Refresh] [Dev View] │
+│  ─────────────────────────────────────────────────────────── │
+│  ┌────────────┬──────────┬──────────┬───────────┐          │
+│  │ Knowledge  │  Try It  │  Health  │ Activity  │          │
+│  │  (active)  │          │          │           │          │
+│  └────────────┴──────────┴──────────┴───────────┘          │
+│                                                             │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │                                                     │   │
+│  │              Tab content renders here               │   │
+│  │              (one module per tab)                    │   │
+│  │                                                     │   │
+│  └─────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────┘
+```
+
+Each tab is an independent JS module that:
+- Fetches its own data from dedicated API endpoints
+- Renders into a single container element
+- Has no dependencies on other tab modules
+- Can be developed and tested by a separate agent
+
+The Developer View toggle preserves the current v1 layout for pipeline debugging.
+
+### Tab Specifications
+
+#### Knowledge Tab -- "What does the system know?"
+
+Renders a human-readable project briefing:
+
+```
+PROJECT: {projectId}
+Provider: {llmProvider} | {totalChunks} memories | {graphNodeCount} files
+
+WHAT THE SYSTEM REMEMBERS
+▸ Architecture
+  {grouped memory summaries by cluster, rendered as readable paragraphs}
+
+▸ Conventions (from {conventionFileCount} files)
+  • "{high-priority rule 1}"
+  • "{high-priority rule 2}"
+  {n} more rules...
+
+▸ Key Files (by structural importance)
+  {file1} ━━━━━━━━━━━ hub ({depCount} deps)
+  {file2} ━━━━━━━━━  {depCount} deps
+  ...
+  [show all {total} files →]
+
+▸ Decisions Stored
+  {decision summaries or "none yet"}
+```
+
+Key changes from v1:
+- Memories shown as readable summaries grouped by `cluster`, not raw chunk IDs
+- Convention rules rendered as human sentences sorted by priority
+- Graph shown as ranked horizontal bars with dependency counts, not SVG blobs
+- Symbols hidden by default behind expandable sections
+
+**Data source:** Combines `/api/summary`, `/api/graph`, `/api/conventions` with client-side grouping and formatting.
+
+**New route:** `GET /api/knowledge` -- aggregates summary stats, top memories grouped by cluster with readable content previews, convention rules sorted by priority, and top graph files with dependency counts. Built by `src/dashboard/knowledge-builder.ts`.
+
+#### Try It Tab -- "What will it pack?"
+
+Provides simulated retrieval without running a real session:
+
+```
+TRY A QUERY
+┌──────────────────────────────────────────┐
+│ {editable query text}                    │
+└──────────────────────────────────────────┘
+
+Task: [{taskType} ▾]  Budget: [{tokenBudget} ◀━━▶]
+
+[Pack Context]
+
+WHAT WOULD BE PACKED          {used} / {budget} tokens
+Position  Source     Score  Tokens  Why
+────────────────────────────────────────────
+1 (top)   memory    0.91   420     semantic match
+2         graph     0.85   380     hub file
+3         graph     0.78   290     1-hop neighbor
+...
+
+DROPPED ({count} candidates)
+────────────────────────────────────────────
+graph     0.42   520   over source budget
+memory    0.38   180   too similar to #1
+...
+```
+
+This is the highest-value missing feature. It lets users:
+- Test what the system would pack before using it in a real session
+- Compare different task types and budgets
+- Build trust by verifying the system finds the right files
+- Debug packing issues without burning API tokens
+
+**New route:** `POST /api/simulate` -- accepts `{ query, taskType?, tokenBudget? }`, runs the full `ContextAssembler.assemble()` pipeline with `dryRun: true` (no trace logged, no side effects), returns the packed items and dropped candidates with scores and reasons. Built by `src/dashboard/simulate-handler.ts`.
+
+**Backend change:** `ContextAssembler` needs a `dryRun` option that assembles the pack without logging a trace. The assembler already has all the machinery; this just skips `traceLogger.logRetrieval()`.
+
+#### Health Tab -- "What's fresh vs stale?"
+
+Replaces raw stats with actionable health signals:
+
+```
+MEMORY HEALTH
+
+Freshness
+████████████░░░░░░░░  {fresh}/{total} memories are fresh
+
+⚠ {count} items may need attention:
+┌──────────────────────────────────────────┐
+│ "{topic}"                                │
+│  Last accessed: {n} days ago             │
+│  Decay score: {current} (was {peak})     │
+│  [Pin] [Archive] [Refresh]               │
+└──────────────────────────────────────────┘
+
+Compression
+●●●●○  {compressed}/{total} compressed | {pending} pending | {failed} failed
+
+Fidelity Scores
+{chunk}: {score} ━━━━━━━━━━ {quality label}
+...
+
+Graph Freshness
+Last scanned: {ago} | {nodeCount} files | {staleCount} stale
+```
+
+Key changes from v1:
+- Freshness as a progress bar, not raw decay numbers
+- Flagged items with action buttons (Pin, Archive, Refresh)
+- Fidelity scores as quality bars with labels (excellent/good/borderline)
+- Compression shown as progress dots, not a count
+
+**New route:** `GET /api/memory-health` -- returns freshness metrics (counts by decay threshold bands), flagged items (low decay + low access), compression status breakdown, fidelity scores per chunk, and graph staleness. Built by `src/dashboard/health-builder.ts`.
+
+**New routes for actions:**
+- `POST /api/memory-health/pin` -- pins a chunk (sets `decayScore` floor to 1.0, prevents eviction)
+- `POST /api/memory-health/archive` -- archives a chunk immediately
+- `POST /api/memory-health/refresh` -- triggers re-ingestion of a chunk's source
+
+**Backend change:** `MemoryStore` needs a `pinChunk(id)` method that sets a `pinned` flag preventing decay and eviction. Migration adds `pinned INTEGER DEFAULT 0` to `memory_chunks`.
+
+#### Activity Tab -- "What happened?"
+
+Moves the current trace/weight views into a chronological timeline:
+
+```
+RECENT ACTIVITY
+
+Timeline
+─── today ───────────────────────────────
+{time}  Ingested agent.md (69 chunks)
+{time}  Graph indexed 149 files
+{time}  Session started (project detected)
+
+Pack History ({count} retrievals)
+{existing trace table, moved here}
+
+Weight Drift
+{existing weight chart/table, shown only when drift > 0}
+{or: "No drift yet (using default profiles)."}
+```
+
+Key changes from v1:
+- Chronological timeline at the top showing session actions
+- Empty states explain what the section does and link to how to trigger it
+- Weight section hidden or collapsed when all drift values are zero
+- Pack history preserves existing trace detail and candidate detail drill-down
+
+**Data source:** Reuses existing `/api/traces`, `/api/weights`, `/api/pack`, `/api/candidates` routes. Adds timeline data from session actions.
+
+**New route:** `GET /api/timeline` -- returns recent session actions (from `session_actions` table) and system events (ingestion, compression, rebalance) in chronological order. Built by `src/dashboard/timeline-builder.ts`.
+
+### Workstream Breakdown (Multi-Agent)
+
+#### 5.0: Tab Shell + Contracts (serial, 1 day)
+
+One agent creates the structural foundation. All tab agents build against it.
+
+**Files created:**
+- `src/dashboard/public/index-v2.html` -- new tab-based HTML shell
+- `src/dashboard/public/app-shell.js` -- tab switching logic, shared utilities (extracted from current `app.js`), module loader
+- `src/dashboard/public/styles-v2.css` -- tab navigation styles, shared component styles
+
+**Contract:** Each tab module exports a single `render(container, data)` function. The shell calls `render` when a tab becomes active. Tabs fetch their own data.
+
+**Developer View toggle:** A `[Dev View]` button in the header swaps between v2 tabs and the original v1 layout (loaded from current `app.js`).
+
+**Why serial:** This defines the HTML structure, tab switching API, and shared CSS that all tab agents need. Takes ~1 day. All other workstreams start after this merges.
+
+#### 5A: Knowledge Tab (parallel after 5.0)
+
+**Files created:**
+- `src/dashboard/public/app-knowledge.js` -- Knowledge tab rendering
+- `src/dashboard/knowledge-builder.ts` -- `/api/knowledge` route handler
+
+**No files shared with other workstreams.** Reads from existing `runtime.inspect()` and `runtime.getStats()`.
+
+**Test contract:**
+1. Given 5 memory chunks across 2 clusters, renders grouped summaries.
+2. Given 10 convention chunks, renders top-priority rules as readable sentences.
+3. Given graph data with varying ranks, renders sorted horizontal bars, not SVG blobs.
+4. Given zero data, renders helpful empty state: "No memories stored yet. Use memory.ingest_* to add project knowledge."
+
+#### 5B: Try It Tab (parallel after 5.0)
+
+**Files created:**
+- `src/dashboard/public/app-tryit.js` -- Try It tab rendering + query input + results
+- `src/dashboard/simulate-handler.ts` -- `/api/simulate` route handler
+
+**Backend dependency:** `ContextAssembler` needs a `dryRun` flag. This can be added as a one-line change:
+
+```typescript
+// In context-assembler.ts, assemble():
+if (!request.dryRun) {
+  this.traceLogger.logRetrieval(ordered.metadata);
+}
+```
+
+The simulate handler creates a `SourceRequest` from the query params and calls `assembler.assemble({ ...request, dryRun: true })`.
+
+**Test contract:**
+1. Submitting a query returns scored candidates with positions and reasons.
+2. Changing task type changes candidate ordering.
+3. Changing budget changes which candidates fit.
+4. Simulation does not create a trace record.
+
+#### 5C: Health Tab (parallel after 5.0)
+
+**Files created:**
+- `src/dashboard/public/app-health.js` -- Health tab rendering
+- `src/dashboard/health-builder.ts` -- `/api/memory-health` route handler
+
+**Backend dependency:** `MemoryStore` needs `pinChunk(id)` method. Migration `007-add-pinned-field.sql` adds `pinned` column.
+
+**Test contract:**
+1. Given chunks with varying decay scores, renders freshness bar accurately.
+2. Given 2 chunks with decay < 0.1, flags them with "needs attention" styling.
+3. Pin action calls `/api/memory-health/pin` and updates UI.
+4. Archive action calls `/api/memory-health/archive` and removes item from active list.
+
+#### 5D: Activity Tab (parallel after 5.0)
+
+**Files created:**
+- `src/dashboard/public/app-activity.js` -- Activity tab rendering
+- `src/dashboard/timeline-builder.ts` -- `/api/timeline` route handler
+
+**No files shared with other workstreams.** Reuses existing trace/weight API routes. Relocates rendering logic from current `app.js` render functions into the new module with layout changes (timeline at top, collapsible weight section).
+
+**Test contract:**
+1. Given 5 session actions, renders chronological timeline with timestamps.
+2. Trace table preserves Inspect button drill-down into pack/candidate detail.
+3. When all weight drifts are 0.00, weight section shows "No drift yet" instead of a table of zeros.
+
+#### 5E: Developer View Toggle (parallel after 5.0)
+
+**Files created:**
+- `src/dashboard/public/app-devview.js` -- wraps current `app.js` render functions for the toggle
+
+**Logic:** When user clicks `[Dev View]`, hide tab container, show a `#devview-container` div, and call the original v1 render functions against the existing API payload. The current `app.js` render functions are extracted into importable helpers.
+
+This is the lowest-effort workstream -- it preserves the existing view behind a toggle for pipeline debugging.
+
+**Test contract:** Toggle switches between v2 tabs and v1 layout without page reload.
+
+#### 5F: Integration + CSS + Server Routes (after 5A-5E merge)
+
+One integration agent:
+
+1. Updates `src/dashboard/server.ts` with new routes:
+   - `GET /api/knowledge`
+   - `POST /api/simulate`
+   - `GET /api/memory-health`
+   - `POST /api/memory-health/pin`
+   - `POST /api/memory-health/archive`
+   - `POST /api/memory-health/refresh`
+   - `GET /api/timeline`
+
+2. Finalizes `styles-v2.css` with tab-specific styles from each workstream.
+
+3. Switches `index.html` to serve `index-v2.html` (or replaces inline).
+
+4. Runs full test suite: unit tests for new builders, contract tests for new routes, visual check of all four tabs.
+
+5. Adds `contentTypeFor` handling for any new static assets.
+
+**Test contract:** End-to-end: start dashboard → all four tabs render → Try It simulation returns results → Health pin action succeeds → Activity timeline shows events → Dev View toggle works.
+
+### Workstream Independence Matrix (Phase 5)
+
+```
+Phase 5:  5.0 (shell + contracts) ──► 5A (Knowledge)  ──┐
+                                      5B (Try It)      ──┤
+                                      5C (Health)       ──┼── all independent
+                                      5D (Activity)     ──┤
+                                      5E (Dev Toggle)   ──┘
+                                                          │
+                                                          └──► 5F Integration
+```
+
+File isolation guarantee:
+
+| Workstream | New JS module | New backend file | Shared file edits |
+|---|---|---|---|
+| 5.0 | `app-shell.js` | -- | `index.html` (rewrite) |
+| 5A | `app-knowledge.js` | `knowledge-builder.ts` | none |
+| 5B | `app-tryit.js` | `simulate-handler.ts` | `context-assembler.ts` (1-line dryRun) |
+| 5C | `app-health.js` | `health-builder.ts` | `memory-store.ts` (add pinChunk) |
+| 5D | `app-activity.js` | `timeline-builder.ts` | none |
+| 5E | `app-devview.js` | -- | none |
+| 5F | -- | -- | `server.ts` (add routes), `styles.css` (merge) |
+
+Only 5B and 5C touch existing source files, and they modify different files. No conflicts.
+
 ## Cost Projections
 
 ### API cost per session (estimated)
@@ -1027,6 +1400,13 @@ Phase 2:  2A ──┐
 Phase 3:  3A ──┐
           3B ──┼── all independent
           3C ──┘
+
+Phase 5:  5.0 (shell) ──► 5A ──┐
+                          5B ──┼── all independent after shell
+                          5C ──┤
+                          5D ──┤
+                          5E ──┘
+                               └──► 5F Integration (routes, CSS, tests)
 ```
 
 ### Rules for Multi-Agent Work

@@ -10,10 +10,12 @@ function createChunk(
   decayScore: number,
   overrides: Partial<MemoryChunk> = {}
 ): MemoryChunk {
+  const { pinned = false, ...rest } = overrides;
   return {
     id,
     memoryType: 'knowledge',
     tier: 2,
+    pinned,
     scope: { level: 'global' },
     topic: `topic-${id}`,
     cluster: 'REFERENCE',
@@ -34,7 +36,7 @@ function createChunk(
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     lastAccessedAt: null,
-    ...overrides
+    ...rest
   };
 }
 

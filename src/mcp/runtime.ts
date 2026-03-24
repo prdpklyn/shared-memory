@@ -5,7 +5,13 @@ import { FidelityValidator } from '../compression/fidelity-validator.js';
 import { AnthropicLLMClient, APIError, type LLMClient } from '../compression/llm-client.js';
 import { createConfig, type Config, type ConfigOverrides } from '../core/config.js';
 import { createTokenCounter } from '../core/token-counter.js';
-import { normalizeMemoryScope, type MemoryChunk, type MemoryScope, type RetrievalResult } from '../core/types.js';
+import {
+  matchesMemoryScope,
+  normalizeMemoryScope,
+  type MemoryChunk,
+  type MemoryScope,
+  type RetrievalResult
+} from '../core/types.js';
 import { ConversationSummarizer, type ConversationInput } from '../ingesters/conversation-summarizer.js';
 import { GraphStore } from '../graph/graph-store.js';
 import { IncrementalGraphIndexer } from '../graph/incremental-indexer.js';
@@ -495,6 +501,34 @@ export class MemoryRuntime {
     });
   }
 
+  public async simulatePackContext(args: PackContextArgs): Promise<OrderedPack> {
+    const query = args.query.trim();
+    if (query.length === 0) {
+      throw new RuntimeError('INVALID_INPUT', 'simulate_context requires a non-empty query.');
+    }
+
+    const scope = normalizeMemoryScope(args.scope);
+
+    const defaultBudget = this.config.tierBudgets.tier0MaxTokens + this.config.tierBudgets.tier1MaxTokens;
+    const tokenBudget = args.tokenBudget ?? defaultBudget;
+    if (!Number.isFinite(tokenBudget) || tokenBudget <= 0) {
+      throw new RuntimeError('INVALID_INPUT', 'tokenBudget must be a positive number.');
+    }
+
+    await this.contextHydrator.ensureHydrated(scope);
+
+    return this.contextAssembler.assemble({
+      query,
+      tokenBudget: Math.floor(tokenBudget),
+      taskType: args.taskType,
+      scope,
+      dryRun: true,
+      diversityPenalty: args.diversityPenalty,
+      overlapThreshold: args.overlapThreshold,
+      sourceBudgetRatios: args.sourceBudgetRatios
+    });
+  }
+
   public logAction(args: LogActionArgs): SessionActionRecord {
     const scope = normalizeMemoryScope(args.scope);
     if (scope.level !== 'session' || scope.sessionId === undefined) {
@@ -629,6 +663,46 @@ export class MemoryRuntime {
 
   public async inspect(args: InspectRequest): Promise<InspectResult> {
     return this.contextInspector.inspect(args);
+  }
+
+  public listActiveChunks(scope?: MemoryScope): MemoryChunk[] {
+    const normalizedScope = scope === undefined ? undefined : normalizeMemoryScope(scope);
+    const query = normalizedScope === undefined
+      ? undefined
+      : {
+          scope: normalizedScope,
+          visibility: 'visible' as const
+        };
+
+    return this.store.getAllForRebalancing()
+      .filter((chunk) => matchesMemoryScope(chunk.scope, query));
+  }
+
+  public listSessionActions(scope?: MemoryScope, limit?: number): SessionActionRecord[] {
+    const normalizedScope = scope === undefined ? undefined : normalizeMemoryScope(scope);
+    return this.sessionLog.list(normalizedScope === undefined
+      ? { limit }
+      : {
+          scope: normalizedScope,
+          visibility: 'visible',
+          limit
+        });
+  }
+
+  public pinMemoryChunk(id: string): MemoryChunk {
+    return this.store.pinChunk(id);
+  }
+
+  public archiveMemoryChunk(id: string): MemoryChunk {
+    const timestamp = new Date().toISOString();
+    const archived = this.store.archiveChunkById(id, timestamp, 'stale_zero_access');
+    this.vectorIndex.remove(id);
+    this.vectorIndex.rebuild();
+    return archived;
+  }
+
+  public refreshMemoryChunk(id: string): MemoryChunk {
+    return this.store.refreshChunk(id);
   }
 
   public close(): void {

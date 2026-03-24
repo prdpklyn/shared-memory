@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "central-memory": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/src/mcp/main.js"
+      ],
+      "env": {
+        "MEMORY_DB_PATH": "/Users/thepradeeps/.llm-central-memory/memory.sqlite",
+        "MEMORY_LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "OLLAMA_MODEL": "gpt-oss:20b"
+      }
+    }
+  }
+}

@@ -53,7 +53,8 @@ describe('runMigrations', () => {
       '003-session-actions.sql',
       '004-add-graph-schema.sql',
       '005-trace-feedback.sql',
-      '006-archive-memory-chunks.sql'
+      '006-archive-memory-chunks.sql',
+      '007-add-pinned-field.sql'
     ]);
 
     const columns = db.prepare<[], { name: string }>(
@@ -62,6 +63,7 @@ describe('runMigrations', () => {
     expect(columns.map((column) => column.name)).toContain('scope_level');
     expect(columns.map((column) => column.name)).toContain('project_id');
     expect(columns.map((column) => column.name)).toContain('session_id');
+    expect(columns.map((column) => column.name)).toContain('pinned');
 
     const sessionTables = db.prepare<[string], NameRow>(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`
@@ -85,7 +87,7 @@ describe('runMigrations', () => {
       `SELECT COUNT(*) as count FROM _migrations`
     ).get();
 
-    expect(row?.count).toBe(6);
+    expect(row?.count).toBe(7);
   });
 
   it('splits SQL statements by semicolon and filters empties', () => {
